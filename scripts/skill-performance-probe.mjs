@@ -1,4 +1,5 @@
 /** Local performance observation, not a portable CI gate or physical-SSD certification. */
+import { React, ui } from './release/host-ui.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
@@ -7,7 +8,7 @@ import { Readable } from 'node:stream'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
 import { ManagerRuntime } from '../lib/types/host/manager-runtime.js'
@@ -22,7 +23,6 @@ const originalCwd = process.cwd()
 const env = { DSH_HOME: home, DSH_AGENTS_HOME: agents, DSH_BUNDLED_SKILL_DIR: join(root, 'bundled'), DSH_PROFILE_DIR: join(root, 'profile'), SKILL_MCP_PANEL_HOME: panel, SKILL_MCP_PANEL_DUMP: undefined, SKILL_MCP_PANEL_RENDER_DUMP: undefined }
 const beforeEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
 const require = createRequire(import.meta.url), host = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const React = createRequire(host)('react'), ui = await import(pathToFileURL(join(dirname(host), 'lib/types/ui.js')).href)
 const { Terminal } = require('@xterm/headless'), { Unicode11Addon } = require('@xterm/addon-unicode11')
 const percentile = (values, p) => [...values].sort((a,b) => a-b)[Math.max(0, Math.ceil(values.length*p)-1)]
 const stats = values => ({ samples: values.length, minMs: Math.min(...values), medianMs: percentile(values, .5), p95Ms: percentile(values, .95), maxMs: Math.max(...values) })

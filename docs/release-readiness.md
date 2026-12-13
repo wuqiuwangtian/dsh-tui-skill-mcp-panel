@@ -1621,3 +1621,31 @@ Git v2.3.16 的 MCP 分组另存于 mcp-groups.json，以 serverName 记录成�
 - 开发包的 Cordis 加载行与 web 同为 `skill-mcp-panel`；§11 的临时夹具给 TUI 插入了不同的行。正式包使用包名 `dsh-tui-skill-mcp-panel` 作为加载行 ID。0.20.2 / rc.5 的隔离宿主实际组合两个原装 bundle 后，真实 TTY 的 `/skill-mcp` 和 Chromium 中 web 2.3.12 的 MCP 页面均可读取同一条 profile 记录。场景 ID 和命令保持原值。升级前有手写覆盖的用户须按包名确认归属。
 - 单独在全新的临时目录安装候选 tgz 与 0.20.2，核对两个 manifest 均为 0.1.0、包内 98 个文件，导入入口提供 Cordis 的 name、Config、apply。另以 Chromium 在 390 和 1280 像素宽预览 README 和 Release 正文，核对安装代码与帮助链接。
 - 发布流程固定主线提交，在 GitHub runner 完成整套检查后保存实际检验过的归档。发布任务向 npm 提交该归档，回读公开包核对 provenance 和全部字节，再上传相同的 GitHub Release 附件并核对 tag。公共 registry 和 Release 均可读且验证通过后才算 AC-19 完成。
+
+## 48. dsh-TUI 0.21.1
+
+2026-12-14，面板 0.1.1 候选。测试使用 Linux、Node 26.13.1、隔离 HOME 和 profile，模型端点指向本机未开放端口。复用已安装宿主，由 DSH CLI 安装本地 tgz。未向真实模型或远程 MCP 发送请求。
+
+### 启动前报错的排查顺序
+
+在本机执行 `dst` 时，加载 agent-loop 出现 `$.agents` 的 nullable 校验错误。移除面板的隔离对照仍能复现。全局启动器和 profile 包都标为 0.21.1，但全局目录残留旧版文件，旧 `cordis.patch.yml` 中的 `agents: []` 与 DSH 0.3.0-rc.1 冲突。仅把旧 agent-loop 配置放回干净的测试安装即可复现。
+
+1. 用 `node -v`、`readlink -f "$(command -v dst)"`、`npm root -g` 定位实际运行环境。核对宿主和 DSH 的 Node 要求。
+2. 对比全局启动器、profile 下的 `@deepseek-harness-tui/dsh-tui` 与相同版本的 npm 原包，重点检查启动器所用的 `cordis.patch.yml`。只比版本号会漏掉混装。
+3. 备份后以干净目录替换确认混装的全局宿主，在隔离 profile 验证启动，再加载面板。保留用户自己的 profile、技能、MCP 配置和备份。本次同时升级了 Node，旧配置导致的错误已通过单独复现确认。
+
+### 兼容性与验证边界
+
+- `0.21.1` / `0.3.0-rc.1` 使用真实 `dst` 打开本地 tgz，另用 DSH CLI 全屏运行源码链接版。两条路径均完成技能停用与恢复、缩窄至 58 列、stdio 启停、退出重开。诊断通过 `profileContext.installAnchor` 核对 DSH 包身份并解析当前 app-boot，避免把 PATH 中另一份安装当成运行内核。
+- 新版未向这些 MCP 行公开 `connectionStatusOf`。面板显示“未观察”，按注册名统计到 1 个工具，宿主 `/mcp` 同时列出 `ping`。注册表为空时保留 0，重名和前缀歧义不归属，读取异常不伪造连接。未增加探测连接。
+- `0.20.2` / `0.2.2-rc.5` 隔离全屏 tgz 回归相同步骤，诊断识别旧内核，面板显示“已连接 · 1 个工具”。两版技能恢复后文件逐字节一致。首次重新停用 MCP 时目标行 `disabled: true` 从 `name` 后移到其前，启停往返不保证 YAML 键序一致。
+- `0.19.0` 延用既有证据。本轮未重跑其完整矩阵，未验证 0.21.0、跨版本混搭、私有远端或模型请求。Web 与 TUI 共装仅做隔离启动和 TUI 操作，§46 的并发写入限制继续适用。
+- 开发工具通过 `scripts/release/host-modules.mjs` 选择宿主内置模块。0.21.1 的打包文件名随构建变化，升级时须一并复核准入 pin、渲染器和测试观察器。插件运行时不导入这些文件。
+
+### 候选包复核
+
+`node scripts/check-tarball.mjs` 校验 98 个文件，SHA-256 为 `97030a2be91ad52879319722b2d908f6f6d15dc4ac8c358d910704eb9a2e6559`。另一次打包得到相同字节，用新版 DSH CLI 在 inline 配置下安装并复测，工具计数、关闭再打开、正常退出均通过。隔离夹具的 pnpm 对两个 `link:` peer 报警，实际解析为 Cordis 4.2.0 和 TUI 0.21.1，均在声明范围内。尚未覆盖从 npm 全新安装整套宿主。
+
+真实 `dst` 第二轮启停后 YAML 与该轮开始前逐字节一致。1000 个技能的本地模拟终端性能复核中，冷开最长 355 ms，热开最长 20 ms，单键搜索最长 17 ms。计时不含 CLI 启动，未清除系统缓存。
+
+完整 `pnpm check:release` 通过。领域与发布测试 271 项，布局 13 种尺寸 833 项，鼠标 5 种尺寸 242 项，技能导航 107 项。58 列和 120 列下的技能筛选、MCP 编辑与分组回归均通过。

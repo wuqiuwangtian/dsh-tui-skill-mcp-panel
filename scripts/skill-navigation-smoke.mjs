@@ -1,4 +1,5 @@
 /** Real runtime + host hit-testing: design breakpoints, group navigation and visible-only writes. */
+import { React, ui } from './release/host-ui.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -6,13 +7,11 @@ import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
 import { ManagerRuntime } from '../lib/types/host/manager-runtime.js'
 import { cellWidth } from '../lib/types/shared/format.js'
-const require = createRequire(import.meta.url), host = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const React = createRequire(host)('react'), ui = await import(pathToFileURL(join(dirname(host),'lib/types/ui.js')).href)
+const require = createRequire(import.meta.url)
 const { Terminal } = require('@xterm/headless'), { Unicode11Addon } = require('@xterm/addon-unicode11')
 class Input extends Readable {
   isTTY = true

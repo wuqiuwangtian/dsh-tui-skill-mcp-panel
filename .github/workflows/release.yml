@@ -47,7 +47,7 @@ jobs:
           test -s "docs/releases/v$VERSION.md"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 26.3.0
+          node-version: 26.13.1
           package-manager-cache: false
       - name: Install reviewed build tools and dependencies
         run: |
@@ -91,7 +91,7 @@ jobs:
           merge-multiple: true
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 26.3.0
+          node-version: 26.13.1
           package-manager-cache: false
       - run: npm install --global --ignore-scripts npm@12.2.3
       - name: Publish verified bytes and finalise the release page

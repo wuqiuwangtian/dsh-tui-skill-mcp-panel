@@ -70,6 +70,12 @@ export interface DocumentPathLike {
   readonly documentPath?: string
 }
 
+export interface ToolRegistryLike {
+  definitions?(): readonly { name: string }[]
+  registrations?: { getAll(): readonly { name: string }[] }
+  getAll?(): readonly { name: string }[]
+}
+
 export interface LoaderEntryLike {
   options?: {
     id?: string

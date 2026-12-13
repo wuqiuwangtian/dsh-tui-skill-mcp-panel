@@ -1,17 +1,14 @@
 /** Adversarial viewport/interaction checks using the installed host React/UI, no user files. */
+import { React, ui } from './release/host-ui.mjs'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
-import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { wrapTextLines as wrapSkillText } from '../lib/types/shared/format.js'
 import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
 const require = createRequire(import.meta.url)
-const host = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const React = createRequire(host)('react')
-const ui = await import(pathToFileURL(join(dirname(host), 'lib/types/ui.js')).href)
 const { Terminal } = require('@xterm/headless')
 const { Unicode11Addon } = require('@xterm/addon-unicode11')
 const failures = []

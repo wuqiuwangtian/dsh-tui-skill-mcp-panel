@@ -74,6 +74,7 @@ import {
   type DocumentPathLike,
   type LoaderEntryLike,
   type LoaderLike,
+  type ToolRegistryLike,
   type TuiSceneServiceLike,
 } from '../shared/seams.js'
 import { readKnownWorkspaces, type WorkspaceState } from './workspaces.js'
@@ -498,7 +499,10 @@ export class ManagerRuntime {
 
   async refreshVersions(): Promise<void> {
     const request = ++this.versionRequest
-    const versions = await collectVersions({ host: getService<HostVersionService>(this.ctx, 'tuiPluginHost') })
+    const versions = await collectVersions({
+      host: getService<HostVersionService>(this.ctx, 'tuiPluginHost'),
+      profile: getService<{ installAnchor?: string }>(this.ctx, 'profileContext'),
+    })
     if (!this.disposed && request === this.versionRequest) this.patchState({ versions })
   }
 
@@ -784,10 +788,11 @@ export class ManagerRuntime {
       typeof row.config?.serverName === 'string' && /^[A-Za-z0-9_-]{1,32}$/u.test(row.serverName))
     if (candidates.length === 0) return
     try {
-      const tools = getService<{ definitions?(): readonly { name: string }[] }>(this.ctx, 'tools')
-      const definitions = tools?.definitions?.()
+      const tools = getService<ToolRegistryLike>(this.ctx, 'tools')
+      // DSH 0.3 may expose only run_code in the model-facing view.
+      const definitions = tools?.registrations?.getAll?.() ?? tools?.definitions?.() ?? tools?.getAll?.()
       if (!Array.isArray(definitions)) return
-      const names = definitions.map(tool => tool.name).filter(name => typeof name === 'string' && name.startsWith('mcp__'))
+      const names = new Set(definitions.map(tool => tool?.name).filter(name => typeof name === 'string' && name.startsWith('mcp__')))
       for (const row of candidates) {
         const prefix = `mcp__${row.serverName}__`
         // Overlapping namespaces cannot identify an instance from a tool name.
@@ -797,7 +802,7 @@ export class ManagerRuntime {
           return otherPrefix.startsWith(prefix) || prefix.startsWith(otherPrefix)
         })
         if (row.serverName.includes('__') || overlaps) continue
-        row.namespaceToolCount = names.filter(name => name.startsWith(prefix)).length
+        row.namespaceToolCount = [...names].filter(name => name.startsWith(prefix) && name.length > prefix.length).length
       }
     } catch { /* Older hosts may not expose the global registry in this context. */ }
   }

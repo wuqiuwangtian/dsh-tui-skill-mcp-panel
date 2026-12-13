@@ -1,10 +1,10 @@
 /** Feed real SGR pointer reports through the host renderer; no direct handler calls. */
+import { React, ui } from './release/host-ui.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
-import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { writeFile } from 'node:fs/promises'
 import { wrapTextLines as wrapSkillText } from '../lib/types/shared/format.js'
@@ -12,9 +12,6 @@ import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
 import { cellWidth } from '../lib/types/shared/format.js'
 
 const require = createRequire(import.meta.url)
-const host = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const React = createRequire(host)('react')
-const ui = await import(pathToFileURL(join(dirname(host), 'lib/types/ui.js')).href)
 const { Terminal } = require('@xterm/headless')
 const { Unicode11Addon } = require('@xterm/addon-unicode11')
 const body = Array.from({ length: 100 }, (_, i) => `MOUSE-BODY-${String(i).padStart(3, '0')} 中文🧭`).join('\n')

@@ -1,4 +1,5 @@
 /** Real UI + ManagerRuntime on temporary files; profile groups, filters and lifecycle with a recomposing fake loader. */
+import { React, ui } from './release/host-ui.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
@@ -6,7 +7,6 @@ import { Readable } from 'node:stream'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ManagerRuntime } from '../lib/types/host/manager-runtime.js'
 import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
@@ -16,9 +16,6 @@ import { upsertMcpGroup } from '../lib/types/domain/mcp/groups.js'
 import { updateMcpGroups } from '../lib/types/domain/store.js'
 
 const require = createRequire(import.meta.url)
-const hostManifest = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const React = createRequire(hostManifest)('react')
-const ui = await import(pathToFileURL(join(dirname(hostManifest), 'lib/types/ui.js')).href)
 const { Terminal } = require('@xterm/headless')
 const columns = Number(process.argv[2] ?? 120)
 const rows = 40

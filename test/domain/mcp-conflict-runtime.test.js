@@ -400,6 +400,18 @@ test('registry fallback counts only an unambiguous active namespace, without inf
   assert.equal(alpha.toolCount, undefined)
   assert.ok(rows.filter(row => row.id !== 'a').every(row => row.namespaceToolCount === undefined))
   assert.ok(rows.filter(row => row.serverName === 'dupe').every(row => row.duplicateServerName))
+  for (const [getAll, expected] of [
+    [() => [...tools.definitions(), { name: 'mcp__alpha__ping' }, { name: 'mcp__alpha__' }, { name: 'mcp__alpha__pong' }], 2],
+    [() => [], 0],
+    [() => { throw new Error('unavailable') }, undefined],
+  ]) {
+    tools.registrations = { getAll }
+    await runtime.refreshMcp()
+    const row = runtime.snapshot().mcp.rows.find(item => item.id === 'a')
+    assert.equal(row.namespaceToolCount, expected)
+    assert.equal(row.connectionState, undefined)
+    assert.equal(row.toolCount, undefined)
+  }
 })
 
 

@@ -1,18 +1,15 @@
 /** Real scene/runtime on isolated files: combined skill filters and visible-only batch writes. */
+import { React, ui } from './release/host-ui.mjs'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import fs from 'node:fs/promises'
-import { join, dirname } from 'node:path'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
 import { ManagerRuntime } from '../lib/types/host/manager-runtime.js'
 
-const require = createRequire(import.meta.url), host = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const React = createRequire(host)('react'), ui = await import(pathToFileURL(join(dirname(host), 'lib/types/ui.js')).href)
 const columns = Number(process.argv[2] ?? 120), root = await fs.mkdtemp(join(tmpdir(), 'skill-filter-ui-'))
 const project = join(root, 'project'), home = join(root, 'home'), panel = join(root, 'panel'), skillRoot = join(project, '.dsh/skills')
 const originalCwd = process.cwd()

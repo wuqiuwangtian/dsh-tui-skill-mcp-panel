@@ -118,3 +118,12 @@ test('runtime refresh replaces vanished host data, preserves config and exports 
   runtime.dispose(); await pending
   assert.equal(runtime.snapshot().versions, previous, 'disposed runtime ignores late result')
 })
+
+test('embedded dst uses a verified DSH install anchor without executing the CLI', async t => {
+  const f = await fixture(t)
+  const read = installAnchor => collectVersions({ ...f.options, processEntry: '/unrelated/dst', profile: { installAnchor } })
+  assert.equal((await read(join(f.cli, 'package.json'))).kernel.value, '1.2.3-rc.4+build.5')
+  for (const path of [f.entry, f.plugin, 'package.json', join(f.library, 'package.json')]) {
+    assert.equal((await read(path)).kernel.value, undefined)
+  }
+})

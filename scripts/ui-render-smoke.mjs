@@ -8,24 +8,18 @@
  * host's own `renderSync` and asserts the rendered text contains the expected
  * list/detail content. It is NOT a substitute for the manual TTY walkthrough.
  */
+import { React, ui } from './release/host-ui.mjs'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { createManagerScene } from '../lib/types/ui/ManagerScene.js'
 import { scanSkills } from '../lib/types/domain/skills/index.js'
 
 const require = createRequire(import.meta.url)
 const { Terminal: XtermTerminal } = require('@xterm/headless')
-const dshTuiManifest = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const dshTuiDir = dirname(dshTuiManifest)
-const uiFile = join(dshTuiDir, 'lib', 'types', 'ui.js')
-const requireFromHost = createRequire(uiFile)
-const React = requireFromHost('react')
-const ui = await import(pathToFileURL(uiFile).href)
 
 class FakeStdout extends EventEmitter {
   constructor(columns, rows) {

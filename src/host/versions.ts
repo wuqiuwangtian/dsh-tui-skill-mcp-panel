@@ -52,6 +52,7 @@ async function enclosingPackage(entry: string): Promise<{ path: string; data: Re
 
 export async function collectVersions(options: {
   host?: HostVersionService
+  profile?: { readonly installAnchor?: string }
   pluginManifest?: string
   processEntry?: string
   nodeVersion?: string
@@ -80,13 +81,17 @@ export async function collectVersions(options: {
     }
   } catch { result.host = unavailable('tuiPluginHost.hostDescriptor()', '公开版本服务拒绝或读取失败') }
   try {
-    const entry = options.processEntry ?? process.argv[1]
+    // dst can embed the kernel. Use its active installation, never a PATH lookup.
+    const anchor = options.profile?.installAnchor
+    const entry = anchor ?? options.processEntry ?? process.argv[1]
     if (entry !== undefined && isAbsolute(entry)) {
       const actualEntry = await realpath(entry)
       const cli = await enclosingPackage(actualEntry)
       const bin = cli.data.bin as Record<string, unknown> | undefined
-      if (cli.data.name === '@deepseek-ai/dsh' && typeof bin?.dsh === 'string' &&
-        await realpath(resolve(dirname(cli.path), bin.dsh)) === actualEntry) {
+      const confirmed = anchor !== undefined
+        ? actualEntry === cli.path
+        : typeof bin?.dsh === 'string' && await realpath(resolve(dirname(cli.path), bin.dsh)) === actualEntry
+      if (cli.data.name === '@deepseek-ai/dsh' && confirmed) {
         const library = await enclosingPackage(createRequire(actualEntry).resolve('@deepseek-ai/dsh-app-boot'))
         if (library.data.name === '@deepseek-ai/dsh-app-boot' && exactVersion(library.data.version)) {
           result.kernel = { value: library.data.version, source: library.path }

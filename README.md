@@ -4,6 +4,8 @@
 
 ## 安装与打开
 
+> **使用 dsh-TUI 0.21.1 时**，请先查看 [0.1.1 兼容性记录](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/blob/main/docs/release-readiness.md#48-dsh-tui-0211)。下方命令固定安装 0.1.0，声明的宿主范围不包含 0.21.x。
+
 0.1.0 主支持本地 dsh-TUI `0.20.2` 搭配 DSH `0.2.2-rc.5`，实测环境为 Linux/WSL2。以下命令使用已装有 dsh-TUI 的 `dsh-tui` profile。使用自定义 profile 时，两条命令都换成相应名称。
 
 ```sh
@@ -81,7 +83,8 @@ MCP 分组存本插件的 `config.json`，按当前 profile patch 的绝对路�
 
 ## 兼容性
 
-- 主验证组合为 dsh-TUI `0.20.2` / DSH `0.2.2-rc.5` / Node `26.3.0`，覆盖本地 TUI 的 inline 与 fullscreen。保留 `0.19.0` / `0.2.2-rc.1` 既有安装、启停、撤销等实测路径；宿主版本声明范围为 `>=0.19.0 <0.21.0`。跨版本混搭和其他平台没有同等覆盖。[主线验证记录](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/blob/main/docs/release-readiness.md#40-新版宿主兼容验证2026-11-20)
+- **0.1.1 开发分支** 的宿主范围为 `>=0.19.0 <0.22.0`，本轮实测 `0.21.1` / DSH `0.3.0-rc.1` / Node `26.13.1`，并回归 `0.20.2` / DSH `0.2.2-rc.5`。新版内核未提供 MCP 实例连接状态时，面板显示“未观察”。同名前缀的工具数仅反映全局注册表，无法证明服务在线或模型能调用。
+- **0.1.0** 主验证组合为 dsh-TUI `0.20.2` / DSH `0.2.2-rc.5` / Node `26.3.0`，覆盖本地 TUI 的 inline 与 fullscreen。保留 `0.19.0` / `0.2.2-rc.1` 既有安装、启停、撤销等实测路径；宿主版本声明范围为 `>=0.19.0 <0.21.0`。跨版本混搭和其他平台没有同等覆盖。[主线验证记录](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/blob/main/docs/release-readiness.md#40-新版宿主兼容验证2026-11-20)
 - MCP 支持 stdio、Streamable HTTP 及环境变量引用。HTTP 已验证本机回环服务和认证头，私有远端的 TLS、代理与断网重连未验证，OAuth 未纳入首版。[HTTP 验证记录](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/blob/main/docs/release-readiness.md#41-http-认证头与冷启动撤销2026-11-20)
 - web 与 TUI 可共装，已验证普通技能和 MCP 的顺序操作、刷新互读。web 2.3.7、2.3.12、Git v2.3.16 均能用旧技能分组快照覆盖 TUI 新成员。一次使用一个编辑端，切换前重载网页或在 TUI 按大写 `R`。web 版自己的 MCP 分组与 TUI 私有分组分别保存。[三版 web 实测对照](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/blob/main/docs/release-readiness.md#46-ac-15-的三个-web-版本对照2026-11-20)
 

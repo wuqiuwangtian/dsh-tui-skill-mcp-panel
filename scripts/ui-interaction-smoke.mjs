@@ -4,23 +4,19 @@
  * stdin chunks and assert the filesystem + screens. Covers M2 write paths
  * (toggle / delete+undo / add / groups) without a real TTY.
  */
+import { React, ui } from './release/host-ui.mjs'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat, readdir, rename } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
 const repo = process.cwd()
 const require = createRequire(import.meta.url)
 const { Terminal: XtermTerminal } = require('@xterm/headless')
-const dshTuiManifest = require.resolve('@deepseek-harness-tui/dsh-tui/package.json')
-const dshTuiDir = dirname(dshTuiManifest)
-const requireFromHost = createRequire(dshTuiManifest)
-const React = requireFromHost('react')
-const ui = await import(pathToFileURL(join(dshTuiDir, 'lib', 'types', 'ui.js')).href)
 const { createManagerScene } = await import(pathToFileURL(join(repo, 'lib', 'types', 'ui', 'ManagerScene.js')).href)
 const { ManagerRuntime } = await import(pathToFileURL(join(repo, 'lib', 'types', 'host', 'manager-runtime.js')).href)
 const { scanSkills } = await import(pathToFileURL(join(repo, 'lib/types/domain/skills/index.js')).href)

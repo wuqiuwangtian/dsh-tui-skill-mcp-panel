@@ -1,11 +1,12 @@
 /** Actual tgz + DSH CLI fixture. Reuses an installed host, never a source-linked panel. */
+import { hostModule } from './release/host-modules.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { expectedFiles, parsePackReport, validatePackList } from './release/tarball.mjs'
 
 const hostDir = process.argv[2]
@@ -18,7 +19,7 @@ const cliRequire = createRequire(cli)
 const baseDir = dirname(cliRequire.resolve('@deepseek-ai/dsh-base/package.json'))
 const cordisDir = dirname(cliRequire.resolve('@deepseek-ai/cordis/package.json'))
 const host = JSON.parse(await readFile(join(hostDir, 'package.json'), 'utf8'))
-assert.ok(['0.19.0', '0.20.0', '0.20.1', '0.20.2'].includes(host.version), 'review observer internals before using a new host')
+assert.ok(['0.19.0', '0.20.0', '0.20.1', '0.20.2', '0.21.1'].includes(host.version), 'review observer internals before using a new host')
 // Keep the already-installed host and kernel read-only. Only the panel and its
 // package dependencies are installed by the real CLI into this temporary profile.
 await rm(join(profile, 'node_modules/dsh-tui-skill-mcp-panel'))
@@ -45,7 +46,7 @@ const sha256 = createHash('sha256').update(await readFile(archive)).digest('hex'
 // artifact and only records global registrations, loader state and package lists.
 const observer = join(root, 'observer.mjs')
 await writeFile(observer, `import fs from 'node:fs'
-import { getHostSceneRuntime } from ${JSON.stringify(pathToFileURL(join(resolve(hostDir), 'lib/types/dsh-adapter/scenes.js')).href)}
+import { getHostSceneRuntime } from ${JSON.stringify(hostModule(resolve(hostDir), host.version, 'lib/types/dsh-adapter/scenes.js', 'JQNXGWL2'))}
 export const name = 'package-lifecycle-observer'
 export function apply(ctx) {
   const output = ${JSON.stringify(join(root, 'lifecycle.json'))}
