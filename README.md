@@ -11,6 +11,8 @@ dsh plugin --profile dsh-tui add dsh-tui-skill-mcp-panel@0.1.1
 dsh --profile dsh-tui
 ```
 
+从 `0.1.0` 升级时，退出正在使用的 TUI，在原 profile 中执行上面的命令即可，无需先卸载。
+
 进入 TUI 后输入 `/skill-mcp`。按 `1–4` 切换技能、MCP、分组和诊断，按 `?` 查看当前页帮助，回到页签后可按 `q` 关闭。安装前请核对包来源，插件与宿主同进程执行，有权读写技能和 profile 配置。[npm 包](https://www.npmjs.com/package/dsh-tui-skill-mcp-panel) · [GitHub 发布与安装包](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/releases)
 
 如果同时使用 web 面板，**一次只在一端修改技能分组，切换前在即将使用的一端重新加载**。旧网页可能用先前的分组覆盖刚在 TUI 添加的成员。兼容版本、其余共存限制和恢复办法见下方「兼容性」与「已知限制」。
@@ -76,7 +78,7 @@ MCP 分组存本插件的 `config.json`，按当前 profile patch 的绝对路�
 | 回收站保留 | 面板启动及删除后自动按清单删除时间清理：默认 7 天或最近 100 个正常技能批次，清理后无法撤销。诊断页 `c` 保留执行前快照与结果。MCP、未知/损坏、链接批次、待恢复和清理中断数据保留，不占正常批次预算；备份不自动清理。配置/清理记录异常时停止自动清理。 |
 | 备份占用与撤销 | 首版持续保留 MCP YAML 备份、尚待撤销的 MCP 删除清单和技能分组备份。使用越久可能占用越多空间；成功撤销后移除相应清单。撤销会核对清单指向的原路径和内容，移动、改写或删除该备份会令撤销失败。维护者可从源码运行[只读盘点命令](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/blob/main/docs/release-readiness.md#45-只读盘点-mcp-备份2026-11-20)，盘点结果不能作为可删除清单。 |
 | 全文读取边界 | 只读普通 UTF-8 技能文件（含指向普通文件的链接）；按块读取、稀疏索引，初次打开或改变宽度需重新扫描文件并显示进度，可取消。检测到文件修改/替换后停止旧视图，按 r 重读；不编辑、不自动打开文件管理器，也不自动写系统剪贴板。路径提供终端选择复制文本。 |
-| 版本来源 | 插件读取自身包元数据；宿主读取公开 host descriptor；内核读取已确认的当前 DSH CLI 入口解析到的 app-boot 包元数据；Node 读取当前进程。来源不可用/拒绝/无效时显示 unavailable，不以兼容范围或其他安装代替。包元数据不等于代码完整性校验，`r` 可重新读取。 |
+| 版本来源 | 插件读取自身包元数据；宿主读取公开 host descriptor；内核从宿主提供的 DSH 安装位置（`profileContext.installAnchor`）解析 app-boot 包元数据，未提供时使用已核实的当前 DSH CLI 入口；Node 读取当前进程。来源不可用/拒绝/无效时显示 unavailable，不以兼容范围或其他安装代替。包元数据不等于代码完整性校验，`r` 可重新读取。 |
 | 首版不做 | 技能正文编辑、zip 导入、技能迁移/复制、整组批量动作、增强设置界面、MCP 连接测试、OAuth、单工具禁用、插件安装/更新或伴随 CLI。 |
 
 ## 兼容性
