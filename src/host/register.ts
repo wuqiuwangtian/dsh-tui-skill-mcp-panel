@@ -1,8 +1,8 @@
 /** Host wiring: register the manager scene and the `/skill-mcp` command. */
 import type { Context } from '@deepseek-ai/cordis'
-import { getService, type CommandsLike, type TuiSceneServiceLike } from '../shared/seams.js'
+import { getService, type CommandsLike, type TuiShortcutsLike, type TuiSceneServiceLike } from '../shared/seams.js'
 import type { ManagerRuntime } from './manager-runtime.js'
-import { createManagerScene } from '../ui/ManagerScene.js'
+import { createBackendScene } from '../ui/BackendScene.js'
 
 /**
  * `ctx.inject` waits for the seam (TUI services appear ~1s after activation).
@@ -19,7 +19,7 @@ export function registerManagerScene(ctx: Context, runtime: ManagerRuntime, scen
     }
     runtime.setSceneService(scenes)
     try {
-      const component = createManagerScene(runtime, sceneId)
+      const component = createBackendScene(runtime, sceneId, () => runtime.hasDshProfile())
       const dispose = scenes.register({
         id: sceneId,
         title: 'Skill / MCP manager',
@@ -65,5 +65,26 @@ export function registerManagerCommands(ctx: Context, runtime: ManagerRuntime, s
     commandCtx.effect(() => () => {
       for (const dispose of disposers.reverse()) dispose()
     })
+  })
+}
+
+export function registerManagerShortcut(ctx: Context, runtime: ManagerRuntime, sceneId: string, combo: string): void {
+  if (!combo) return
+  ctx.inject(['tuiShortcuts'], (scope) => {
+    const shortcuts = getService<TuiShortcutsLike>(scope, 'tuiShortcuts')
+    if (!shortcuts) return
+    try {
+      const dispose = shortcuts.register(combo, {
+        description: 'Open Skill & MCP manager',
+        handler: () => {
+          const result = runtime.openScene(sceneId)
+          if (result.kind === 'error') runtime.reportSceneError(result.text ?? 'Cannot open panel')
+        },
+      })
+      scope.effect(() => dispose)
+      if (shortcuts.list?.().length === 0) runtime.reportSceneError('快捷键无效或已被占用，请修改 shortcut')
+    } catch {
+      runtime.reportSceneError('快捷键注册失败，请检查 shortcut 或宿主版本')
+    }
   })
 }

@@ -2,6 +2,8 @@
 
 在 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) 中输入 `/skill-mcp`，即可在当前终端管理本地技能和 MCP 服务器。可以查看哪些技能对当前工作区生效，给技能或服务器分组，也可以修改当前 profile 的 MCP 配置并观察热加载结果。
 
+> **开发分支进度**　下方安装命令仍对应已发布的 0.1.1。当前源码增加了 Codex 和 Antigravity 的技能与 MCP 管理，以及 Claude、OpenCode、Gemini CLI、Qwen Code 和 Pi 的本地技能目录只读预览。开发版可在普通聊天页按 `Alt+J` 打开、按 `z` 选择目标。切换目标不会切换会话。详见[支持范围与验证限制](docs/research/11-multi-backend-feasibility.md#五个内核的只读预览)。
+
 ## 安装与打开
 
 以下命令安装面板 `0.1.1`，已在 dsh-TUI `0.21.1` / DSH `0.3.0-rc.1` 和 dsh-TUI `0.20.2` / DSH `0.2.2-rc.5` 上验证。请使用已安装 dsh-TUI 的 profile。示例使用 `dsh-tui`，自定义安装请替换两处名称。可在 [GitHub Releases](https://github.com/wuqiuwangtian/dsh-tui-skill-mcp-panel/releases) 核对已发布版本。

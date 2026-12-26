@@ -62,3 +62,72 @@ test('real Cordis activation releases registrations on service removal, recovers
     await commandFiber.dispose()
   } finally { await root.fiber.dispose() }
 })
+
+test('shortcut opens without commands and survives provider replacement without leaking handlers', async () => {
+  const root = new Context()
+  const keys = new Map()
+  let opened
+  const scenes = root.plugin(ctx => {
+    ctx.provide('tuiScenes', { register: () => () => {}, open(id) { opened = id; return true } })
+  })
+  const provider = ctx => {
+    ctx.provide('tuiShortcuts', {
+      register(combo, options) {
+        assert.ok(!keys.has(combo))
+        keys.set(combo, options.handler)
+        return () => { keys.delete(combo) }
+      },
+      list: () => [...keys.keys()].map(combo => ({ combo })),
+    })
+  }
+  let shortcuts = root.plugin(provider)
+  let fiber = root.plugin(panel)
+  try {
+    await settle()
+    keys.get('alt+j')()
+    assert.equal(opened, 'skill-mcp-panel')
+    await shortcuts.dispose()
+    await settle()
+    assert.equal(keys.size, 0)
+    shortcuts = root.plugin(provider)
+    await settle()
+    assert.equal(keys.size, 1)
+    await fiber.dispose()
+    assert.equal(keys.size, 0)
+    fiber = root.plugin(panel, { shortcut: '' })
+    await settle()
+    assert.equal(keys.size, 0)
+  } finally {
+    await fiber.dispose()
+    await shortcuts.dispose()
+    await scenes.dispose()
+  }
+})
+
+test('a rejected shortcut reports a conflict and releases only the returned registration', async () => {
+  const { registerManagerShortcut } = await import('../../lib/types/host/register.js')
+  const root = new Context()
+  const errors = []
+  let released = 0
+  const provider = root.plugin(ctx => {
+    ctx.provide('tuiShortcuts', {
+      register(combo) {
+        assert.equal(combo, 'alt+k')
+        return () => { released++ }
+      },
+      list: () => [],
+    })
+  })
+  const fiber = root.plugin(ctx => {
+    registerManagerShortcut(ctx, { reportSceneError: message => errors.push(message) }, 'test-panel', 'alt+k')
+  })
+  try {
+    await settle()
+    assert.equal(errors.length, 1)
+    assert.match(errors[0], /占用/u)
+  } finally {
+    await fiber.dispose()
+    await provider.dispose()
+  }
+  assert.equal(released, 1)
+})

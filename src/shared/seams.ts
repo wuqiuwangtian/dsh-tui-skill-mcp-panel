@@ -91,3 +91,8 @@ export interface LoaderEntryLike {
 export interface LoaderLike {
   entries(): Iterable<LoaderEntryLike>
 }
+
+export interface TuiShortcutsLike {
+  register(combo: string, options: { description: string; handler(): void }): () => void
+  list?(): readonly { combo: string }[]
+}

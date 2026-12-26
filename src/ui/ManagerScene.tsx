@@ -11,6 +11,7 @@
  *   scope / rows, wheel scrolls the list, detail or diagnostics pane.
  * Host dialogs/toasts remain unusable from plugin scenes (docs/research/05).
  */
+import { textOffset } from './navigation.js'
 import type { ComponentType, ReactNode } from 'react'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { TuiSceneProps } from '@deepseek-harness-tui/dsh-tui/scenes'
@@ -59,19 +60,6 @@ function packActions<T extends { label: string }>(items: T[], width: number): T[
     cells += size
   }
   return lines
-}
-
-interface NavigationKey { upArrow?: boolean; downArrow?: boolean; pageUp?: boolean; pageDown?: boolean; home?: boolean; end?: boolean }
-function textOffset(key: NavigationKey, char: string, current: number, total: number, pageRows: number): number | undefined {
-  const max = Math.max(0, total - pageRows)
-  const at = Math.min(current, max)
-  if (key.home) return 0
-  if (key.end) return max
-  if (key.upArrow || char === 'k') return Math.max(0, at - 1)
-  if (key.downArrow || char === 'j') return Math.min(max, at + 1)
-  if (key.pageUp) return Math.max(0, at - pageRows)
-  if (key.pageDown) return Math.min(max, at + pageRows)
-  return undefined
 }
 
 const displayLine = (text: string, width: number): string => truncateToWidth(text.replace(/[\r\n\t]/gu, ' '), width)
@@ -135,6 +123,7 @@ const HELP_LINES = [
   '                      （内容区没有左右相邻区域时——分组/MCP/诊断——直接切页签）',
   '  Tab / Shift+Tab     切换页签；数字 1-4 直达',
   '  Enter              进入详情；分组页应用分组过滤',
+  '  z                  选择管理目标（不切换当前会话）',
   '  空格               启用/停用选中技能（有标记时批量）',
   '  v                  标记/取消标记当前技能（批量操作用）',
   '  d                  删除选中/标记技能（回收站，可撤销）',
@@ -389,6 +378,7 @@ function skillDetailLines(instance: SkillInstance | undefined, state: ManagerSta
   const push = (line: string): void => {
     lines.push(...wrapTextLines([line], width))
   }
+  sharedNotice([instance]).forEach(push)
   push(
     `状态 ${STATUS_LABELS[instance.status]} · 来源 ${SOURCE_LABELS[instance.source]} · rank ${instance.rank} · ${instance.scope === 'workspace' ? '工作区' : '全局'}`,
   )
@@ -480,8 +470,15 @@ function mcpDetailLines(row: McpRowView | undefined, width: number): string[] {
   return lines
 }
 
-export function createManagerScene(runtime: ManagerRuntime, sceneId: string): ComponentType<TuiSceneProps> {
-  return function ManagerScene({ React, ui, channel, close }: TuiSceneProps): ReturnType<typeof ui.Box> {
+type ManagerProps = TuiSceneProps & { backendPicker?: { options: { id: string; label: string; hint: string }[]; select(id: string): void } }
+
+function sharedNotice(items: SkillInstance[]): string[] {
+  return items.some(i => i.source === 'project-agents' || i.source === 'user-agents')
+    ? ['共享目录：修改可能同时影响 Codex、Antigravity 等内核。'] : []
+}
+
+export function createManagerScene(runtime: ManagerRuntime, sceneId: string): ComponentType<ManagerProps> {
+  return function ManagerScene({ React, ui, channel, close, backendPicker }: ManagerProps): ReturnType<typeof ui.Box> {
     const sceneUi = ui as unknown as SceneUi
     const { Box, Text, useInput, useTerminalSize } = sceneUi
     const { columns, rows } = useTerminalSize()
@@ -545,6 +542,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
     )
     const groupEntries = Object.entries(state.groups).sort((left, right) => left[1].name.localeCompare(right[1].name))
     const profilePath = state.mcp.profilePatchPath
+    const scopeNotice = profilePath ? MCP_SCOPE_NOTICE : '未定位 profile · 无法写入 MCP'
     const profileGroups = profilePath === undefined ? {} : groupsForMcpProfile(state.config.mcpGroups, profilePath)
     const mcpGroupEntries = Object.entries(profileGroups).sort((left, right) => left[1].name.localeCompare(right[1].name))
     const unmatchedMembers = profilePath === undefined ? [] : unmatchedMcpMembers(state.config.mcpGroups, profilePath, state.mcp.rows)
@@ -697,13 +695,14 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         runtime.setStatus('没有可切换的技能', 'warning')
         return
       }
-      if (targets.length === 1) { void applySkillAction(targets, 'toggle'); return }
+      const notice = sharedNotice(targets)
+      if (!notice.length && targets.length === 1) { void applySkillAction(targets, 'toggle'); return }
       setModal({
-        kind: 'confirm', title: '确认批量启停',
-        message: targets.flatMap((instance, index) => [
+        kind: 'confirm', title: targets.length === 1 ? '确认启停共享技能' : '确认批量启停',
+        message: [...notice, ...targets.flatMap((instance, index) => [
           `${index + 1}. ${instance.name} · ${instance.source === 'bundled' || instance.status === 'invalid' ? '不可切换' : instance.status === 'enabled' ? '停用' : '启用'}`,
           instance.skillFile,
-        ]),
+        ])],
         onConfirm: () => { void applySkillAction(targets, 'toggle') },
       })
     }
@@ -720,6 +719,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         title: '删除技能',
         danger: true,
         message: [
+          ...sharedNotice(targets),
           `将移入回收站（可撤销）：共 ${targets.length} 个`,
           '↑/↓ 滚动 · PgUp/PgDn 翻页 · Home/End 首尾',
           ...targets.flatMap((instance, index) => [
@@ -1484,6 +1484,15 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         }
         return
       }
+      if (char === 'z' && backendPicker) {
+        if (state.busy || state.refreshing || state.mcp.togglingId || marked.size) {
+          runtime.setStatus('请等待操作完成并清除批量标记后再切换目标', 'warning')
+          return
+        }
+        setModal({ kind: 'select', title: '选择管理目标 · 不切换会话', index: 0,
+          options: backendPicker.options, onSubmit: backendPicker.select })
+        return
+      }
       if (key.escape) {
         if (tab === 'skills' && marked.size > 0) {
           clearMarks()
@@ -1788,7 +1797,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
       `detail=${state.detail.status}${state.detail.error === undefined ? '' : ` error=${state.detail.error}`}`,
       `fullText=${state.fullText?.status ?? '-'} offset=${state.fullText?.offset ?? 0} rows=${state.fullText?.totalRows ?? 0}`,
       ...(tab === 'mcp'
-        ? [MCP_SCOPE_NOTICE, ...mcpDetailLines(selectedMcp, contentWidth)]
+        ? [scopeNotice, ...mcpDetailLines(selectedMcp, contentWidth)]
         : tab === 'diagnostics'
           ? diagnosticLines(state, contentWidth)
           : []),
@@ -2220,7 +2229,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         moveMcpSelection(event.deltaY > 0 ? 1 : -1)
       },
       children: [
-        <Text key="mcp-scope" dimColor wrap="truncate">{columns < 72 ? '无工作区 · profile写 · home只读' : MCP_SCOPE_NOTICE}</Text>,
+        <Text key="mcp-scope" dimColor wrap="truncate">{columns < 72 && profilePath ? '无工作区 · profile写 · home只读' : scopeNotice}</Text>,
         <Text key="mcp-filters" color="accent" wrap="truncate">{`筛选: ${MCP_STATUSES[mcpStatus]} · 分组:${mcpGroupFilter === undefined ? '全部' : profileGroups[mcpGroupFilter]?.name ?? '?'}${mcpQuery ? ` · 搜索:${mcpQuery}` : ''} · ${mcpRows.length}/${state.mcp.rows.length} 行`}</Text>,
         ...mcpErrors.map((error, index) => (
           <Text key={`mcp-error-${index}`} color={error.startsWith('错误：') ? 'error' : 'warning'} wrap="truncate">
@@ -2351,7 +2360,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
           <Box flexShrink={0}><Text bold color="accent">Skill / MCP manager</Text></Box>
           <Box flexGrow={1} />
           <Text dimColor wrap="truncate">
-            {` ${sceneId} · ${columns}x${rows}`}
+            {backendPicker ? 'DSH · z 内核' : ` ${sceneId} · ${columns}x${rows}`}
           </Text>
         </Box>
         {tabBar}

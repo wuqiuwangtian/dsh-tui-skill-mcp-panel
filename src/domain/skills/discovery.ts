@@ -9,7 +9,7 @@
 import { existsSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseSkillDocument } from './frontmatter.js'
 import type {
   SkillForm,
@@ -68,6 +68,17 @@ export function findProjectRoot(cwd: string): string {
     const parent = dirname(current)
     if (parent === current) return start
     current = parent
+  }
+}
+
+/** Local Codex candidates, nearest first. No implicit process cwd for remote sessions. */
+export function projectDirectories(cwd?: string): string[] {
+  if (!cwd || !isAbsolute(cwd)) return []
+  const root = findProjectRoot(cwd)
+  const dirs: string[] = []
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    dirs.push(dir)
+    if (dir === root || dir === dirname(dir)) return dirs
   }
 }
 

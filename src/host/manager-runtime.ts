@@ -304,7 +304,7 @@ export class ManagerRuntime {
   private statusTimer: ReturnType<typeof setTimeout> | undefined
   private disposed = false
   private scanStartedAt = 0
-  private readonly startupPromise: Promise<void>
+  private startupPromise?: Promise<void>
   private tabSave: Promise<void> = Promise.resolve()
   private currentCwd = process.cwd()
   private selectedCwd = this.currentCwd
@@ -314,7 +314,7 @@ export class ManagerRuntime {
   private pendingMcpRestore?: { view: McpRestoreConflictView; plan?: McpRestorePlan; confirmation?: string }
   private pendingMcpGroupRepair?: { view?: McpGroupRepairView; plan?: McpGroupRepairPlan }
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, options: { deferStartup?: boolean } = {}) {
     this.ctx = ctx
     this.dumpPath = process.env.SKILL_MCP_PANEL_DUMP ?? undefined
     this.renderDumpPath = process.env.SKILL_MCP_PANEL_RENDER_DUMP ?? undefined
@@ -336,6 +336,15 @@ export class ManagerRuntime {
       workspaces: { currentCwd: this.currentCwd, currentProjectRoot: findProjectRoot(this.currentCwd), selectedCwd: this.currentCwd, entries: [] },
       ...(this.dumpPath === undefined ? {} : { dumpPath: this.dumpPath }),
     }
+    if (!options.deferStartup) this.startDsh()
+  }
+
+  hasDshProfile(): boolean {
+    return !!getService(this.ctx, 'commands') && this.mcpProfilePatchPath() !== undefined
+  }
+
+  startDsh(): void {
+    if (this.disposed || this.startupPromise) return
     this.startupPromise = this.initialize()
     // TUI seam services appear ~1s after plugin activation (measured in M0 probe).
     this.capabilityTimer = setTimeout(() => {
