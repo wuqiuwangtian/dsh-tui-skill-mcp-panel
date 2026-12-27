@@ -74,6 +74,8 @@ export interface SkillScanResult {
 }
 
 export interface SkillScanOptions {
+  /** Inventory only. Excludes global roots and cannot predict session visibility. */
+  projectOnly?: boolean
   cwd?: string
   dshHome?: string
   agentsHome?: string

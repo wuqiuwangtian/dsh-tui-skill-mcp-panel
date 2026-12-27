@@ -151,3 +151,135 @@ test('live channel cwd replaces process cwd as current workspace without chdir',
   assert.equal(runtime.snapshot().scan.projectRoot, f.b)
   assert.match(runtime.snapshot().statusMessage.text, /不是可管理的本地目录/u)
 })
+
+test('default inventory joins by workspace ID, preserves directory order and never grants a management target', async t => {
+  const f = await runtimeFixture(t)
+  const bound = { id: 'second', defaultEnvironmentId: 'env' }
+  let paths = [f.a, f.sub, f.sub, join(f.root, 'missing')]
+  const services = {
+    tuiWorkspaces: { listRegistry: async () => [
+      { id: 'second', path: paths[0] }, { id: 'first', path: f.a },
+    ] },
+    workspaceRegistry: {
+      resolveBySession: sid => sid === 'session' ? bound : undefined,
+      environments: { get: id => ({ id, resources: [{ kind: 'other' }, ...paths.map(path => ({ kind: 'dir', path }))] }) },
+    },
+  }
+  const runtime = new ManagerRuntime({ get: key => services[key] })
+  t.after(() => runtime.dispose())
+  await runtime.ensureFresh()
+  const { scan, groups, mcp } = runtime.snapshot()
+  const read = () => runtime.refreshWorkspaces('session')
+  assert.deepEqual(await runtime.refreshWorkspaces('unbound'), [])
+  const dirs = await read()
+  assert.equal(runtime.snapshot().workspaces.entries.length, 2)
+  assert.deepEqual(dirs.map(d => [d.cwd, d.main, d.present]), [
+    [f.a, true, true], [f.sub, false, true], [paths[3], false, false],
+  ])
+  const target = dirs[1]
+  assert.equal(target.workspaceId, 'second')
+  assert.equal(await runtime.selectWorkspace(target.cwd), false)
+  assert.equal(await runtime.previewDirectory('session', dirs[2]), undefined)
+  await fs.mkdir(join(f.root, 'home/skills'), { recursive: true })
+  await fs.writeFile(join(f.root, 'home/skills/global.md'), skill('global'))
+  const result = await runtime.previewDirectory('session', target)
+  assert.equal(result.projectRoot, f.b)
+  assert.deepEqual(result.skills.map(skill => skill.name), ['beta'])
+  assert.equal(result.skills[0].id, undefined)
+  assert.equal(runtime.snapshot().scan, scan)
+  assert.equal(runtime.snapshot().groups, groups)
+  assert.equal(runtime.snapshot().mcp, mcp)
+  assert.equal(runtime.snapshot().workspaces.selectedCwd, f.a)
+  bound.defaultEnvironmentId = 'changed'
+  assert.equal(await runtime.previewDirectory('session', target), undefined)
+  bound.defaultEnvironmentId = 'env'
+  paths = [f.a]
+  assert.equal(await runtime.previewDirectory('session', target), undefined)
+  paths = [f.sub, f.a]
+  assert.equal(await runtime.previewDirectory('session', target), undefined)
+  assert.deepEqual((await read()).map(row => row.cwd), [f.sub, f.a])
+  paths = [f.sub]
+  assert.equal((await read()).length, 1)
+  assert.equal(runtime.snapshot().workspaces.currentCwd, f.a)
+  assert.equal(runtime.snapshot().scan, scan)
+})
+
+test('default directory discovery degrades on incomplete, ambiguous, remote or mismatched registry data', async () => {
+  const { readDefaultDirectories } = await import('../../lib/types/host/workspaces.js')
+  const entries = [{ workspaceId: 'w', cwd: '/local' }]
+  const registry = {
+    resolveBySession: () => ({ id: 'w', defaultEnvironmentId: 'e' }),
+    environments: { get: () => ({ id: 'e', resources: [{ kind: 'dir', path: '/local' }] }) },
+  }
+  const read = (service, rows = entries) => readDefaultDirectories(service, 'sid', rows)
+  for (const service of [undefined, {}, { resolveBySession() { throw new Error('secret') } },
+    { ...registry, environments: { get: () => ({ ...registry.environments.get(), id: 'different' }) } }]) {
+    assert.deepEqual(await read(service), [])
+  }
+  assert.deepEqual(await read(registry, [...entries, ...entries]), [])
+  assert.deepEqual(await read(registry, [{ workspaceId: 'wrong', cwd: '/local' }]), [])
+  for (const path of ['relative', 'ssh://remote/private', '/bad\nname', '/other']) {
+    assert.deepEqual(await read({ ...registry, environments: { get: () => ({ id: 'e', resources: [{ kind: 'dir', path }] }) } }), [])
+  }
+})
+
+test('a newly registered workspace at the same path cannot inherit an old confirmation', async t => {
+  const f = await runtimeFixture(t)
+  let id = 'one'
+  const service = { listRegistry: async () => [{ id, path: f.sub }] }
+  const runtime = new ManagerRuntime({ get: key => key === 'tuiWorkspaces' ? service : undefined })
+  t.after(() => runtime.dispose())
+  await runtime.ensureFresh()
+  const first = runtime.snapshot().workspaces.entries[0]
+  id = 'two'
+  await runtime.refreshWorkspaces()
+  assert.equal(await runtime.selectWorkspace(f.sub, first), false)
+  assert.equal(await runtime.selectWorkspace(f.sub), true)
+  const row = runtime.snapshot().scan.instances.find(item => item.name === 'beta')
+  id = 'three'
+  await runtime.deleteSkillInstances([row])
+  assert.equal(await fs.readFile(row.skillFile, 'utf8'), skill('beta'))
+  assert.match(runtime.snapshot().statusMessage.text, /登记/u)
+})
+
+test('changed bundle assets after a delete prompt prevent the entire bundle move', async t => {
+  const f = await runtimeFixture(t)
+  const folder = join(f.a, '.dsh/skills/bundle')
+  await fs.mkdir(folder)
+  await fs.writeFile(join(folder, 'SKILL.md'), skill('bundle'))
+  const asset = join(folder, 'asset')
+  await fs.writeFile(asset, 'first')
+  const runtime = f.start()
+  await runtime.ensureFresh()
+  const row = runtime.snapshot().scan.instances.find(item => item.name === 'bundle')
+  const confirmed = await runtime.prepareSkillDelete([row])
+  await fs.writeFile(asset, 'other')
+  const result = await runtime.deleteSkillInstances([row], confirmed)
+  assert.match(result.join(' '), /目录内容已变化/u)
+  assert.equal(await fs.readFile(asset, 'utf8'), 'other')
+  assert.equal(await fs.readFile(row.skillFile, 'utf8'), skill('bundle'))
+})
+
+test('project registration is rechecked before publishing an import and before later batch items', async t => {
+  const f = await runtimeFixture(t)
+  const second = join(f.b, '.dsh/skills/second.md')
+  await fs.writeFile(second, skill('second'))
+  let remaining = Infinity
+  const service = { listRegistry: async () => --remaining >= 0 ? [{ id: 'B', path: f.sub }] : [] }
+  const runtime = new ManagerRuntime({ get: key => key === 'tuiWorkspaces' ? service : undefined })
+  t.after(() => runtime.dispose())
+  await runtime.ensureFresh()
+  assert.ok(await runtime.selectWorkspace(f.sub))
+  const imported = join(f.root, 'import.md')
+  await fs.writeFile(imported, skill('import'))
+  remaining = 1
+  await runtime.addSkillFromPath(imported, 'workspace')
+  assert.deepEqual((await fs.readdir(join(f.b, '.dsh/skills'))).sort(), ['same.md', 'second.md'])
+  remaining = 1
+  const rows = runtime.snapshot().scan.instances.filter(item => item.scope === 'workspace')
+  assert.equal(rows.length, 2)
+  const result = await runtime.toggleSkills(rows)
+  assert.match(result.join(' '), /管理目标已变化/u)
+  await fs.stat(rows[0].skillFile + '.disabled')
+  await fs.stat(rows[1].skillFile)
+})

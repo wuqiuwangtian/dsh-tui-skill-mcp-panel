@@ -27,8 +27,8 @@ export async function loadAdmissionBaseline() {
     for (const [name, path] of Object.entries({ ...entries, registry: join(profileRoot, 'registry/registry-0.15.json') })) {
       assert.equal(sha256(await readFile(path)), pin.hashes[name], `${name} digest drift; do not silently use a different admission baseline`)
     }
-    const definitions = await import(hostModule(hostRoot, host.version, 'lib/types/adapter/standard/index.js', 'O4VXPZ66'))
-    const contracts = await import(hostModule(hostRoot, host.version, 'lib/types/adapter/standard/index.js', 'UR6WAFNV'))
+    const definitions = await import(hostModule(hostRoot, host.version, 'definitions'))
+    const contracts = await import(hostModule(hostRoot, host.version, 'contracts'))
     const standard = { ...definitions, ...contracts }
     assert.equal(standard.DSH_STD_REVISION, pin.stdRevision, 'dsh-std revision drift')
     const data = standard.loadSpecData(profileRoot)
@@ -65,7 +65,7 @@ export async function validateManifestDocument(raw, pkg) {
   same(pkg.types, 'lib/types/index.d.ts', 'compiled type entry')
   same(pkg.exports?.['.'], { types: `./${pkg.types}`, import: `./${pkg.main}` }, 'package exports')
   same(parsed.compat?.hosts, [`${pin.hostPackage} ${pkg.peerDependencies?.[pin.hostPackage]}`], 'manifest/peer host range')
-  same(pkg.peerDependencies?.[pin.hostPackage], '>=0.19.0 <0.22.0', 'tested host compatibility range')
+  same(pkg.peerDependencies?.[pin.hostPackage], '>=0.19.0 <0.23.0', 'tested host compatibility range')
   same(parsed.permissions, [], 'D-8: no permission grants')
   same(parsed.subscriptions, [], 'no message/event subscriptions')
   same(parsed.requires, { contracts: [{ apiVersion: 'commands.dsh/v1alpha1', kind: 'Command' }] }, 'runtime command registration dependency')

@@ -56,6 +56,12 @@ class Runtime {
       { cwd: '/fixture/other', projectRoot: '/fixture/other', label: 'Other workspace', present: true },
     ] }
     this.notify()
+    return [{ cwd: '/fixture', main: true, present: true }, { cwd: '/extra', main: false, present: true }]
+  }
+  async previewDirectory() {
+    return { projectRoot: '/extra', warnings: [], skills: [
+      { name: 'read-only', source: 'project-dsh', status: 'enabled', skillFile: '/extra/file.md', description: 'fixture' },
+    ] }
   }
   async selectWorkspace(cwd) { this.calls?.push(`workspace:${cwd}`); return true }
   async loadDetail(row) { this.state.detail = { id: row.id, status: 'ready', content: body }; this.notify() }
@@ -108,7 +114,7 @@ for (const [columns, rows] of [[40, 16], [58, 22], [64, 24], [90, 24], [116, 33]
   const term = new Terminal({ cols: columns, rows, allowProposedApi: true, scrollback: 0 })
   term.loadAddon(new Unicode11Addon()); term.unicode.activeVersion = '11'
   const Component = createManagerScene(runtime, 'mouse-fixture')
-  const app = ui.renderSync(React.createElement(ui.AlternateScreen, { mouseTracking: true }, React.createElement(Component, { React, ui, channel: {}, close() {} })),
+  const app = ui.renderSync(React.createElement(ui.AlternateScreen, { mouseTracking: true }, React.createElement(Component, { React, ui, channel: { sessionRef: { backendId: 'dsh', sessionId: 'test' } }, close() {} })),
     { stdout, stdin, stderr: stdout, patchConsole: false, exitOnCtrlC: false, terminalImages: false })
   let consumed = 0
   const screen = async () => {
@@ -244,6 +250,12 @@ for (const [columns, rows] of [[40, 16], [58, 22], [64, 24], [90, 24], [116, 33]
     await press('1')
     await click(columns < 110 ? 'o工作区' : 'o 工作区')
     await check('workspace pointer opens public picker', s => s.includes('面板管理工作区'))
+    const beforeView = runtime.calls.length
+    await click('附加目录')
+    await click('read-only')
+    await check('attachment detail is read only', s => s.includes('未确认当前会话') && s.includes('加载。') && s.includes('/extra/file.md'))
+    await click('Enter/Esc 关闭'); await click('Esc 取消')
+    assert.equal(runtime.calls.length, beforeView); passed('preview never selects a management target')
     await click('Other workspace')
     await click('[末]')
     await check('workspace pointer shows target confirmation', s => s.includes('不改变当前聊天会话'))
@@ -273,7 +285,12 @@ for (const [columns, rows] of [[40, 16], [58, 22], [64, 24], [90, 24], [116, 33]
       await sleep(550)
       await click('▸ 分组 [b]')
       await click('Mouse group 0')
-      await check('navigation pointer applies group', s => s.includes('没有技能') && s.includes('Mouse group 000'))
+      await check('navigation pointer applies group', s => {
+        // Ink can wrap between CJK characters. Join only the middle pane so
+        // the group name in the navigation tree cannot satisfy the assertion.
+        const list = s.split('\n').map(line => line.split('│')[3]?.trim() ?? '').join('')
+        return list.replace(/\s+/gu, '').includes('分组「Mousegroup000」在当前作用域没有技能')
+      })
       await click(columns < 110 ? '[x清除]' : '[x 清除]')
     } else {
       await click('[b 分组:')

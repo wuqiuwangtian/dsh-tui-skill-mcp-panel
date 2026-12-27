@@ -8,7 +8,9 @@
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseSkillDocument } from './frontmatter.js'
-import { entityExists, moveEntity, MoveRecoveryError } from './move.js'
+import { checkSkill, directoryIdentity } from './write-identity.js'
+import { validateTrashPaths } from './recovery.js'
+import { entityExists, entityFingerprint, moveEntity, MoveRecoveryError } from './move.js'
 import type { SkillInstance, SkillStatus } from './types.js'
 import { trashRoot } from '../store.js'
 import { withPatchLock } from '../mcp/write.js'
@@ -38,6 +40,7 @@ export interface UndoResult {
   restored: string[]
   conflicts: string[]
   conflictEntries?: TrashEntry[]
+  review?: Record<string, 'original' | 'alternate'>
   failed: { id: string; error: string }[]
 }
 
@@ -97,13 +100,15 @@ export async function toggleSkill(instance: SkillInstance): Promise<SkillWriteRe
   const target = toggleTargetPath(instance)
   if ('error' in target) return { ok: false, error: target.error }
   try {
-    const raw = await readFile(target.from, 'utf8')
-    const parsed = parseSkillDocument(raw)
+    await directoryIdentity(dirname(target.from))
+    const raw = await readFile(target.from)
+    const parsed = parseSkillDocument(raw.toString('utf8'))
     if (!parsed.ok) return { ok: false, error: `技能文件无效：${parsed.reason}` }
     if (parsed.frontmatter.name !== instance.name) {
       return { ok: false, error: `技能文件已变化（当前 name=${parsed.frontmatter.name}），请刷新后重试` }
     }
-    if (await pathExists(target.to)) return { ok: false, error: `目标文件已存在：${target.to}` }
+    await checkSkill(instance, raw)
+    if (await entityExists(target.to)) return { ok: false, error: `目标文件已存在：${target.to}` }
     await rename(target.from, target.to)
     return { ok: true, from: target.from, to: target.to, newStatus: target.newStatus }
   } catch (error) {
@@ -118,14 +123,18 @@ async function moveToTrash(
   entryIndex: number,
   now: Date,
   beforeMove: (entry: TrashEntry) => Promise<void>,
+  options: DeleteOptions,
 ): Promise<TrashEntry> {
-  const parsed = parseSkillDocument(await readFile(instance.skillFile, 'utf8'))
+  await directoryIdentity(dirname(instance.skillFile))
+  const raw = await readFile(instance.skillFile)
+  const parsed = parseSkillDocument(raw.toString('utf8'))
   if (instance.status === 'invalid') {
     if (parsed.ok) throw new Error('技能文件已变为有效，请刷新后重试')
   } else {
     if (!parsed.ok) throw new Error(`技能文件已变化：${parsed.reason}，请刷新后重试`)
     if (parsed.frontmatter.name !== instance.name) throw new Error(`技能文件已变化（当前 name=${parsed.frontmatter.name}），请刷新后重试`)
   }
+  await checkSkill(instance, raw)
   const scopeKey = instance.scope === 'global' ? 'global' : 'workspace'
   const baseName = sanitizeSegment(instance.name)
   const entityName = entryIndex === 0 ? baseName : `${baseName}-${entryIndex + 1}`
@@ -140,17 +149,28 @@ async function moveToTrash(
     scopeKey,
     form: instance.form,
     rootPath: instance.rootPath,
+    parentIdentity: await directoryIdentity(instance.rootPath),
     originalPath: instance.skillFile,
     entityPath: instance.form === 'directory' ? instance.locatorDir : instance.skillFile,
     trashPath,
   }
   // Persist recovery metadata before moving anything away from its source.
   await beforeMove(entry)
+  await options.beforeCommit?.(instance)
+  if (options.confirmed && instance.form === 'directory') {
+    const fingerprint = options.confirmed.get(instance)
+    if (!fingerprint || await entityFingerprint(entry.entityPath) !== fingerprint) {
+      throw new Error('技能目录内容已变化，请刷新后重新确认')
+    }
+  }
+  await checkSkill(instance, await readFile(instance.skillFile))
   await moveEntity(entry.entityPath, trashPath)
   return entry
 }
 
 interface DeleteOptions {
+  confirmed?: ReadonlyMap<SkillInstance, string>
+  beforeCommit?: (instance: SkillInstance) => Promise<void>
   panelHome: string
   now?: () => Date
   onProgress?: (instance: SkillInstance, position: number) => void
@@ -194,7 +214,7 @@ async function deleteSkillsUnlocked(instances: SkillInstance[], options: DeleteO
       const entry = await moveToTrash(instance, batchDir, index, now, async (next) => {
         pending = { ...next, recoveryPending: true, recoveryDirection: 'delete' }
         await writeTrashManifest(batchDir, { batchId, createdAt: now.toISOString(), entries: [...entries, pending] })
-      })
+      }, options)
       index += 1
       entries.push(entry)
       deleted.push(instance.id)
@@ -224,6 +244,7 @@ export async function undoTrash(panelHome: string, batchId?: string): Promise<Un
   const batches = await listTrash(panelHome)
   const target = batchId === undefined ? batches[0] : batches.find((batch) => batch.batchId === batchId)
   if (target === undefined) return { restored: [], conflicts: [], failed: [] }
+  await directoryIdentity(join(trashRoot(panelHome), target.batchId))
   return withSkillTrashLock(panelHome, () => withPatchLock(join(trashRoot(panelHome), target.batchId, 'manifest.json'), async () => {
     const current = await readTrashBatch(panelHome, target.batchId)
     return undoTrashBatch(panelHome, current)
@@ -245,8 +266,14 @@ async function undoTrashBatch(panelHome: string, target: TrashBatch | undefined)
   for (const entry of target.entries) {
     const destination = entry.form === 'directory' ? entry.entityPath : entry.originalPath
     try {
-      if (await entityExists(destination)) {
-        result.conflicts.push(`${entry.name}（${destination} 已存在）`)
+      validateTrashPaths(panelHome, target.batchId, entry)
+      await directoryIdentity(dirname(entry.trashPath))
+      const parent = await directoryIdentity(dirname(destination)).catch(() => undefined)
+      const occupied = parent && await entityExists(destination)
+      const unverified = !parent || parent !== entry.parentIdentity
+      if (unverified || occupied) {
+        if (unverified) (result.review ??= Object.create(null))[entry.entryId] = parent && !occupied ? 'original' : 'alternate'
+        result.conflicts.push(`${entry.name}（${unverified ? '原目录身份未确认，请选择恢复位置' : destination + ' 已存在'}）`)
         result.conflictEntries ??= []
         result.conflictEntries.push(entry)
         remaining.push(entry)
@@ -255,7 +282,7 @@ async function undoTrashBatch(panelHome: string, target: TrashBatch | undefined)
       if (entry.recoveryPending === true && entry.recoveryDirection === 'restore') {
         throw new Error(`此前撤销中断，回收站实体可能不完整，未自动恢复。请保留并检查原位置 ${destination} 与回收站 ${entry.trashPath}`)
       }
-      await mkdir(dirname(destination), { recursive: true })
+      if (parent !== await directoryIdentity(dirname(destination))) throw new Error('恢复目录已变化')
       await moveEntity(entry.trashPath, destination)
       result.restored.push(entry.name)
     } catch (error) {
@@ -349,6 +376,7 @@ async function copyDirectory(source: string, destination: string): Promise<void>
 export async function addSkill(options: {
   sourcePath: string
   targetRoot: string
+  beforeCommit?: () => Promise<void>
   now?: () => Date
 }): Promise<AddSkillResult> {
   const warnings: string[] = []
@@ -364,7 +392,9 @@ export async function addSkill(options: {
     if (info.isSymbolicLink()) return { ok: false, error: '源路径是符号链接，已拒绝' }
 
     const root = resolve(options.targetRoot)
+    await directoryIdentity(root, true)
     await mkdir(root, { recursive: true })
+    const parent = await directoryIdentity(root)
 
     let form: 'directory' | 'file'
     let skillMd: string
@@ -399,15 +429,20 @@ export async function addSkill(options: {
     if (existing.has(name)) return { ok: false, error: `目标作用域已存在同名技能：${name}` }
 
     const destination = form === 'directory' ? join(root, name) : join(root, `${name}.md`)
-    if (await pathExists(destination)) return { ok: false, error: `目标路径已存在：${destination}` }
+    if (await entityExists(destination)) return { ok: false, error: `目标路径已存在：${destination}` }
 
     const temp = join(root, `.${sanitizeSegment(name)}.tmp-${randomSuffix()}`)
     try {
       if (form === 'directory') await copyDirectory(source, temp)
       else await copyFile(source, temp)
+      await options.beforeCommit?.()
+      if (parent !== await directoryIdentity(root)) throw new Error('导入目录已变化，请刷新后重试')
+      if (await entityExists(destination)) throw new Error('导入目标已被占用')
       await rename(temp, destination)
     } catch (error) {
-      await rm(temp, { recursive: true, force: true }).catch(() => undefined)
+      if (await directoryIdentity(root).catch(() => undefined) === parent) {
+        await rm(temp, { recursive: true, force: true }).catch(() => undefined)
+      }
       return { ok: false, error: errorMessage(error) }
     }
     return { ok: true, name, form, destPath: destination, ...(warnings.length > 0 ? { warnings } : {}) }

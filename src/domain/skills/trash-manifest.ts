@@ -12,6 +12,7 @@ export interface TrashEntry {
   scope: string
   scopeKey: string
   form: 'directory' | 'file'
+  parentIdentity?: string
   rootPath: string
   /** Absolute path the skill occupied (for flat files) or its SKILL.md (for bundles). */
   originalPath: string
@@ -78,6 +79,7 @@ export async function listTrash(panelHome: string): Promise<TrashBatch[]> {
           scopeKey: typeof entry.scopeKey === 'string' ? entry.scopeKey : 'unknown',
           form: entry.form === 'directory' ? 'directory' : 'file',
           rootPath: typeof entry.rootPath === 'string' ? entry.rootPath : '',
+          ...(typeof entry.parentIdentity === 'string' ? { parentIdentity: entry.parentIdentity } : {}),
           originalPath: entry.originalPath,
           entityPath: entry.entityPath,
           trashPath: entry.trashPath,
@@ -122,6 +124,7 @@ export async function readTrashBatch(home: string, batchId: string): Promise<Tra
     const entry = item as Record<string, unknown>
     if (!['entryId', 'name', 'source', 'scope', 'scopeKey', 'rootPath', 'originalPath', 'entityPath', 'trashPath'].every(key => typeof entry[key] === 'string') ||
       !['directory', 'file'].includes(String(entry.form)) || !['global', 'workspace'].includes(String(entry.scope)) ||
+      (entry.parentIdentity !== undefined && (typeof entry.parentIdentity !== 'string' || !/^[a-f0-9]{64}$/u.test(entry.parentIdentity))) ||
       (entry.recoveryPending !== undefined && typeof entry.recoveryPending !== 'boolean') ||
       (entry.recoveryDirection !== undefined && !['delete', 'restore'].includes(String(entry.recoveryDirection))) ||
       ['recoveryBackupPath', 'recoveryDestination'].some(key => entry[key] !== undefined && typeof entry[key] !== 'string') ||

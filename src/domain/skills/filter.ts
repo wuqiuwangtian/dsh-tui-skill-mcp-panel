@@ -27,3 +27,24 @@ export function filterSkills(scan: SkillScanResult | undefined, options: SkillFi
   }).sort((left, right) => left.name.localeCompare(right.name) || Number(right.effective) - Number(left.effective) ||
     left.rank - right.rank || left.providerOrder - right.providerOrder)
 }
+
+/** Index all scanned rows, including disabled and shadowed files, before display filters. */
+export function indexSkillRows(scan: SkillScanResult | undefined) {
+  const counts = { global: new Map<string, number>(), workspace: new Map<string, number>() }
+  for (const row of scan?.instances ?? []) {
+    const names = counts[row.scope]
+    names.set(row.name, (names.get(row.name) ?? 0) + 1)
+  }
+  return {
+    shared: (row: SkillInstance) => (counts[row.scope].get(row.name) ?? 0) > 1,
+    matches(group: SkillGroups[string]): number {
+      if (!scan) return 0
+      let total = 0
+      for (const scope of ['global', 'workspace'] as const) {
+        const key = scope === 'global' ? scope : scan.projectRoot
+        for (const name of new Set(group.scopes[key])) total += counts[scope].get(name) ?? 0
+      }
+      return total
+    },
+  }
+}

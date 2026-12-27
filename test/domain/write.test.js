@@ -383,3 +383,54 @@ test('addSkill validates frontmatter, duplicates, paths and size limits', async 
     await rm(fx.root, { recursive: true, force: true })
   }
 })
+
+test('a same-name edit or identical replacement cannot inherit the old skill snapshot', async t => {
+  const fx = await fixture()
+  t.after(() => rm(fx.root, { recursive: true, force: true }))
+  const row = await fx.find('beta')
+  await writeFile(row.skillFile, skillDoc('beta', 'edited'))
+  assert.equal((await toggleSkill(row)).ok, false)
+  await fs.rename(row.skillFile, row.skillFile + '.old')
+  await writeFile(row.skillFile, skillDoc('beta'))
+  assert.equal((await toggleSkill(row)).ok, false)
+  assert.deepEqual((await deleteSkills([row], { panelHome: fx.panelHome })).deleted, [])
+  assert.equal(await readFile(row.skillFile, 'utf8'), skillDoc('beta'))
+  assert.equal((await toggleSkill(await fx.find('beta'))).ok, true)
+})
+
+test('dangling links occupy toggle and import destinations; linked roots cannot redirect imports', async t => {
+  const fx = await fixture()
+  t.after(() => rm(fx.root, { recursive: true, force: true }))
+  const row = await fx.find('beta')
+  const sourcePath = join(fx.root, 'gamma.md')
+  await writeFile(sourcePath, skillDoc('gamma'))
+  const targetRoot = row.rootPath
+  const destination = join(targetRoot, 'gamma.md')
+  await symlink('missing', destination)
+  await symlink('missing', row.skillFile + '.disabled')
+  assert.equal((await toggleSkill(row)).ok, false)
+  assert.equal((await addSkill({ sourcePath, targetRoot })).ok, false)
+  for (const path of [destination, row.skillFile + '.disabled']) assert.equal(await fs.readlink(path), 'missing')
+  const linked = join(fx.root, 'linked')
+  await symlink(fx.project, linked, 'dir')
+  assert.equal((await addSkill({ sourcePath, targetRoot: join(linked, 'new') })).ok, false)
+  await assert.rejects(stat(join(fx.project, 'new')), { code: 'ENOENT' })
+})
+
+test('deleteSkills rechecks bundle assets after the workspace guard', async (t) => {
+  const fx = await fixture()
+  t.after(() => rm(fx.root, { recursive: true, force: true }))
+  const row = await fx.find('alpha')
+  const asset = join(row.locatorDir, 'asset')
+  await writeFile(asset, 'first')
+  const { entityFingerprint } = await import('../../lib/types/domain/skills/move.js')
+  const confirmed = new Map([[row, await entityFingerprint(row.locatorDir)]])
+  const result = await deleteSkills([row], {
+    panelHome: fx.panelHome,
+    confirmed,
+    beforeCommit: () => writeFile(asset, 'later'),
+  })
+  assert.deepEqual(result.deleted, [])
+  assert.match(result.failed[0].error, /目录内容已变化/u)
+  assert.equal(await readFile(asset, 'utf8'), 'later')
+})

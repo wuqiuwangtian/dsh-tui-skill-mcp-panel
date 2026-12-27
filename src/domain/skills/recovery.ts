@@ -7,9 +7,10 @@ import { withPatchLock } from '../mcp/write.js'
 import { withSkillTrashLock } from './trash-lock.js'
 import { parseSkillDocument } from './frontmatter.js'
 import { copyEntityVerified, entityExists, entityFingerprint, moveEntity, MoveRecoveryError } from './move.js'
+import { directoryIdentity } from './write-identity.js'
 import { readTrashBatch, writeTrashManifest, type TrashBatch, type TrashEntry } from './trash-manifest.js'
 
-export type SkillRecoveryChoice = { kind: 'replace' } | { kind: 'scope'; scope: 'global' | 'workspace'; rootPath: string }
+export type SkillRecoveryChoice = { kind: 'original' } | { kind: 'replace' } | { kind: 'scope'; scope: 'global' | 'workspace'; rootPath: string }
 export interface SkillRecoverySession {
   panelHome: string
   batchId: string
@@ -17,6 +18,7 @@ export interface SkillRecoverySession {
   choice: SkillRecoveryChoice
   destination: string
   backupDir?: string
+  parentIdentity: string
   journalFingerprint: string
   trashFingerprint: string
   destinationFingerprint?: string
@@ -46,8 +48,12 @@ async function directoryChain(path: string): Promise<void> {
 }
 
 function validateEntry(home: string, batchId: string, entry: TrashEntry): void {
-  if (!/^\d{8}T\d{6}Z-[a-z0-9]{1,6}$/u.test(batchId) || entry.source === 'bundled') throw new Error('无效或只读的恢复记录')
+  validateTrashPaths(home, batchId, entry)
   if (entry.recoveryPending) throw new Error(`此记录存在中断恢复状态，请保留并检查 ${entry.trashPath}、${entry.recoveryDestination ?? entry.entityPath}${entry.recoveryBackupPath ? ` 与备份 ${entry.recoveryBackupPath}` : ''}`)
+}
+
+export function validateTrashPaths(home: string, batchId: string, entry: TrashEntry): void {
+  if (!/^\d{8}T\d{6}Z-[a-z0-9]{1,6}$/u.test(batchId) || entry.source === 'bundled') throw new Error('无效或只读的恢复记录')
   if (!['global', 'workspace'].includes(entry.scope) || !isAbsolute(entry.rootPath) || !isAbsolute(entry.entityPath)) throw new Error('恢复记录的作用域或根路径无效')
   if (dirname(entry.entityPath) !== entry.rootPath || basename(entry.entityPath) === '.system') throw new Error('恢复实体必须是技能根的直接子项')
   if (entry.form === 'directory' ? dirname(entry.originalPath) !== entry.entityPath || !['SKILL.md', 'SKILL.md.disabled'].includes(basename(entry.originalPath))
@@ -91,7 +97,7 @@ export async function openSkillRecovery(home: string, batchId: string, entryId: 
   const entry = batch.entries.find((item) => item.entryId === entryId)
   if (!entry) throw new Error('恢复条目已变化，请重新按 u')
   validateEntry(home, batchId, entry)
-  await directoryChain(entry.rootPath)
+  if (choice.kind !== 'scope') await directoryChain(entry.rootPath)
   await directoryChain(dirname(entry.trashPath))
   const root = choice.kind === 'scope' ? resolve(choice.rootPath) : entry.rootPath
   if (choice.kind === 'scope' && (choice.scope === entry.scope || root === entry.rootPath)) throw new Error('请选择另一个作用域')
@@ -99,7 +105,8 @@ export async function openSkillRecovery(home: string, batchId: string, entryId: 
   const destination = join(root, basename(entry.entityPath))
   const destinationFingerprint = await entityFingerprint(destination)
   if (choice.kind === 'replace' && destinationFingerprint === undefined) throw new Error('占用对象已消失，请重新按 u 普通恢复')
-  if (choice.kind === 'scope') {
+  if (choice.kind === 'replace' && entry.parentIdentity && await directoryIdentity(root) !== entry.parentIdentity) throw new Error('原目录已变化，不能覆盖')
+  if (choice.kind !== 'replace') {
     if (destinationFingerprint !== undefined) throw new Error(`目标已存在，未覆盖：${destination}`)
     await checkName(root, entry.name)
   }
@@ -107,7 +114,7 @@ export async function openSkillRecovery(home: string, batchId: string, entryId: 
   if (!trashFingerprint) throw new Error('回收站实体不存在，请保留清单并检查数据')
   if (before !== digest(await readFile(manifestPath(home, batchId)))) throw new Error('恢复清单已变化，请重新按 u')
   return { panelHome: home, batchId, entry, choice: choice.kind === 'scope' ? { ...choice, rootPath: root } : choice,
-    destination, journalFingerprint: before, trashFingerprint, destinationFingerprint,
+    destination, parentIdentity: await directoryIdentity(root, true), journalFingerprint: before, trashFingerprint, destinationFingerprint,
     ...(choice.kind === 'replace' ? { destinationContent: await entityFingerprint(destination, false),
       backupDir: join(backupsRoot(home), 'skills', `restore-${Date.now()}-${randomUUID()}`) } : {}),
   }
@@ -126,16 +133,17 @@ async function validateSession(session: SkillRecoverySession): Promise<TrashBatc
 async function validateEntities(session: SkillRecoverySession): Promise<void> {
   const { entry, destination, choice } = session
   if ((choice.kind === 'replace' && (!session.backupDir || session.destinationFingerprint === undefined || session.destinationContent === undefined)) ||
-    (choice.kind === 'scope' && session.backupDir !== undefined)) throw new Error('恢复会话缺少有效备份或目标快照，请重新选择')
+    (choice.kind !== 'replace' && (session.backupDir !== undefined || session.destinationFingerprint !== undefined))) throw new Error('恢复会话缺少有效备份或目标快照，请重新选择')
   const root = choice.kind === 'scope' ? resolve(choice.rootPath) : entry.rootPath
   if (destination !== join(root, basename(entry.entityPath)) ||
     (choice.kind === 'scope' && (!['global', 'workspace'].includes(choice.scope) || choice.scope === entry.scope || root === entry.rootPath))) throw new Error('恢复目标或作用域已变化，请重新选择')
-  await directoryChain(entry.rootPath)
+  if (choice.kind !== 'scope') await directoryChain(entry.rootPath)
   await directoryChain(dirname(entry.trashPath))
   await directoryChain(dirname(session.destination))
+  if (await directoryIdentity(root, true) !== session.parentIdentity) throw new Error('恢复目录已变化，请重新选择')
   if (await entityFingerprint(entry.trashPath) !== session.trashFingerprint ||
     await entityFingerprint(session.destination) !== session.destinationFingerprint) throw new Error('恢复源或目标已变化，请重新按 u；未覆盖外部改动')
-  if (session.choice.kind === 'scope') await checkName(session.choice.rootPath, entry.name)
+  if (choice.kind !== 'replace') await checkName(root, entry.name)
 }
 
 export async function commitSkillRecovery(session: SkillRecoverySession): Promise<SkillRecoveryResult> {

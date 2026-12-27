@@ -10,6 +10,7 @@ import { inspectTrashCleanup, runTrashCleanup } from '../../lib/types/domain/ski
 import { cleanupPendingDir, cleanupPendingPath, cleanupRecordPath } from '../../lib/types/domain/skills/trash-lock.js'
 import { deleteSkills, listTrash, readTrashBatch, undoTrash, writeTrashManifest } from '../../lib/types/domain/skills/write.js'
 import { openSkillRecovery } from '../../lib/types/domain/skills/recovery.js'
+import { scanSkills } from '../../lib/types/domain/skills/discovery.js'
 import { ManagerRuntime } from '../../lib/types/host/manager-runtime.js'
 
 const NOW = new Date('2026-11-13T12:00:00Z'), DAY = 86400000
@@ -194,7 +195,8 @@ test('new deletions wait for cleanup and are never added to its frozen removal p
   await fs.writeFile(source, doc('new'))
   let entered, release; const ready = new Promise(resolve => { entered = resolve }), held = new Promise(resolve => { release = resolve })
   const sweep = fx.run({ maxBatches: 0, onPlanned: async () => { entered(); await held } }); await ready
-  const deletion = deleteSkills([{ id: 'new', name: 'new', source: 'project-dsh', scope: 'workspace', status: 'enabled', form: 'file', rootPath: join(fx.project, '.dsh/skills'), skillFile: source }], { panelHome: fx.panel })
+  const scan = await scanSkills({ cwd: fx.project, projectOnly: true })
+  const deletion = deleteSkills(scan.instances.filter(row => row.skillFile === source), { panelHome: fx.panel })
   await sleep(30); assert(await exists(source)); release()
   assert.deepEqual((await sweep).report.removed, [item.id])
   const removed = await deletion; assert.equal(removed.deleted.length, 1); assert(await exists(removed.batch.entries[0].trashPath))

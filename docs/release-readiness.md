@@ -6,7 +6,7 @@
 
 ## 1. 可复核的检查
 
-在仓库根目录、安装开发依赖后运行，需要 Node ≥24.9、pnpm、npm 和 `tar`：
+在仓库根目录、安装开发依赖后运行，本轮使用 Node 26.13.1、pnpm 12.6.0、npm 和 `tar`。DSH CLI 0.4.0-rc.1 要求 Node `^24.22.3 || >=26.13.1`：
 
 ```sh
 pnpm install --frozen-lockfile
@@ -23,7 +23,7 @@ pnpm check:release     # 类型、域层/发布检查、打包、全部现有 UI
 
 ## 2. 固定的准入基线
 
-唯一机器配置为 [`scripts/release/admission-pin.json`](../scripts/release/admission-pin.json)。宿主开发依赖精确为 0.20.2（首次 M5 为 0.19.0）；使用其携带的官方 `@dsh-std/manifest` parser，核对 parser/core 的 SHA-256、宿主的 `DSH_STD_REVISION`、registry 摘要及契约文件摘要，再运行官方语义验证与协商。没有联网获取 schema，也不依赖维护者机器上的另一个源码 checkout。
+唯一机器配置为 [`scripts/release/admission-pin.json`](../scripts/release/admission-pin.json)。宿主开发依赖精确为 0.22.0（首次 M5 为 0.19.0）；使用其携带的官方 `@dsh-std/manifest` parser，核对 parser/core 的 SHA-256、宿主的 `DSH_STD_REVISION`、registry 摘要及契约文件摘要，再运行官方语义验证与协商。没有联网获取 schema，也不依赖维护者机器上的另一个源码 checkout。
 
 本机对照 `/home/wqwt/code/dsh-TUI/vendor/dsh-std` 的干净 revision `614dfa1ac168db79fcf4577cf0ebb34e2e3b944b`，parser/core 构建产物与宿主所带文件逐字节相同。规范来源为该 checkout 的 `tui-profile/docs/plugin-admission-and-development.md` A–G 与已装 0.19.0 的实际实现；二者有差异时以实际实现核对并记录。
 
@@ -35,7 +35,7 @@ pnpm check:release     # 类型、域层/发布检查、打包、全部现有 UI
 
 | 项 | 本项目适用性、证据与剩余项 |
 | --- | --- |
-| A 包与身份 / TUI-PKG-001 | 根唯一 manifest；固定 parser 接受 0.15；稳定 ID `com.dsh-tui.skill-mcp-panel`；版本、入口、license、来源与 package 一致；当前实际 98 文件 archive 验证见 §40。ID 的整个生态唯一性未做全网保证；不提交 Verified claim。 |
+| A 包与身份 / TUI-PKG-001 | 根唯一 manifest；固定 parser 接受 0.15；稳定 ID `com.dsh-tui.skill-mcp-panel`；版本、入口、license、来源与 package 一致；早期 98 文件 archive 验证见 §40，当前开发版见 §49。ID 的整个生态唯一性未做全网保证；不提交 Verified claim。 |
 | B 声明完整性 / TUI-PKG-002 | Command 契约、Scene 贡献、空 permissions/subscriptions/panels；无 provides / requires.services。官方 parser、profile 定义验证、声明漂移拒绝测试通过。命令名不使用内置 `/skills` / `/mcp`。可配置命令/场景名是本插件配置能力，manifest 描述默认值。 |
 | C TUI 兼容 / TUI-HOST-001、TUI-RUN-001 | 示例 descriptor 协商通过；实际 0.19.0 真实 TTY 打开/关闭/重开场景通过。TUI-only，不依赖 GUI/浏览器、不声明 remote attach 或 Backend 贡献；无场景服务时命令返回可读错误，全部接缝缺失时等待注入，服务缺失不阻塞宿主。所有布局与远程环境未全面验收。 |
 | D 运行时 / TUI-OBS-001 | `ctx.inject` 等待服务；注册清理归属注入作用域，服务移除立即撤销，恢复/重复 activation 只保留一份注册。真实 Cordis lifecycle 测试覆盖场景/命令服务分别移除、恢复、停用/再启用；runtime 的 timer/listener 随面板 dispose。实际宿主 HMR 见 §39～41，生命周期注册、取消和重装见 §42。 |
@@ -1649,3 +1649,43 @@ Git v2.3.16 的 MCP 分组另存于 mcp-groups.json，以 serverName 记录成�
 真实 `dst` 第二轮启停后 YAML 与该轮开始前逐字节一致。1000 个技能的本地模拟终端性能复核中，冷开最长 355 ms，热开最长 20 ms，单键搜索最长 17 ms。计时不含 CLI 启动，未清除系统缓存。
 
 完整 `pnpm check:release` 通过。领域与发布测试 271 项，布局 13 种尺寸 833 项，鼠标 5 种尺寸 242 项，技能导航 107 项。58 列和 120 列下的技能筛选、MCP 编辑与分组回归均通过。
+
+
+## 49. dsh-TUI 0.22.0 与 DSH 0.4.0-rc.1
+
+2026-12-27，开发基线升级，未发布。正式版 0.1.1 的安装说明及声明范围保持原样。开发版宿主范围为 `>=0.19.0 <0.23.0`。详见[升级前的现场审查](research/12-host-022-review.md)。
+
+- 依赖锁采用 Cordis 4.3.0 和 DSH 0.4.0-rc.1 的 atomic-write、error。pnpm 12 工作区显式关闭同伴依赖自动安装，开发依赖声明所需的内核辅助包，避免旧版可选内核包混入。仅对本次核验的五个精确版本设置发布时间例外。干净安装与 `pnpm peers check` 通过。
+- 准入使用 0.22.0 的解析器、定义和合约，标准修订及三项摘要保持不变。测试用的宿主模块路径及允许的宿主与内核组合集中在 `scripts/release/host-modules.mjs`，不进入运行时。新增组合测试覆盖错配拒绝。插件版本保持 0.1.1，不能仅凭版本号区分开发包与已发布包。
+- 隔离副本按发布检查的各子项运行，类型检查、331 项领域与发布测试、清单、140 文件打包与导入、833 项布局、242 项鼠标、107 项技能导航，以及宽窄屏筛选、MCP、交互检查均通过。真实 CLI 在临时 profile 安装开发包，inline 和 fullscreen 均验证技能启停、stdio MCP 热加载和重开。宿主和 Cordis 使用本机链接，安装时仍会提示 link 同伴依赖警告。启停后的字段顺序差异见审查记录。
+- 技能同步观察器记录测试技能在实际 agent 目录中出现、消失和重新出现。Codex、Antigravity 隔离终端验证了共享技能启停和 MCP 声明显示。Web 面板 2.4.2 与 TUI 在隔离环境共启，未测并发写入。未发起模型请求。
+- 旧宿主 0.19.0、0.20.2、0.21.1 分别使用对应渲染器复测宽窄屏和界面交互。此次没有用旧版 DSH 重新执行完整安装与模型请求。
+- 多目录工作区按用户决定留待讨论。没有改变扫描、分组或写入逻辑。
+
+## 50. 多目录工作区 M1 只读浏览
+
+- 在 §49 的基线上，本地 DSH 会话可用 `o` 查看默认环境的目录角色，按需查看其他目录的项目技能。只读入口不会切换管理目标或合并技能，保留原有确认切换工作区的入口。见 [M0 实验](research/13-multi-directory-m0.md)、[M1 行为和复现](research/14-multi-directory-m1.md)、[M1 终端证据](research/evidence/multi-directory-m1.json)。
+- 在隔离副本完成类型检查、333 项领域与发布测试、清单、140 文件打包与导入、宽窄渲染、键盘交互、13 种尺寸的 833 项布局断言、5 种尺寸的 252 项鼠标断言和 107 项导航断言。40 列终端曾截断角色标签，已缩短会话行并在窄屏省略行尾路径，单独复测 40×16，完整路径可从详情读取。
+- 四组真实 CLI / inline TUI 探针使用临时 profile 和本地固定响应服务，覆盖单目录、两种启动顺序、同名回退，以及会话内调整目录顺序和移除目录。未验证恢复旧会话的实际环境绑定，不扩展其他内核的多目录支持。未发布或变更用户安装。
+
+## 51. 多目录工作区 M2 分组展示
+
+- 同项目根同名技能继续共享分组。增加成员数与文件匹配行数、同名联动提示、整组操作影响范围，以及按预览根查询的只读分组信息。沿用 v1，不迁移数据。参见[实施记录](research/16-multi-directory-m2-implementation.md)及[终端证据](research/evidence/multi-directory-m2-implementation.json)。
+- 隔离副本构建通过。337 项领域与发布测试、13 种尺寸共 846 项布局断言、252 项鼠标断言、107 项导航断言、键盘交互、宽窄渲染、清单和 140 文件打包导入通过。真实 TUI 复核同名筛选与移出、跨项目提示、不同项目归属和共用根预览。未更改用户安装，未发布。
+
+## 52. 多目录工作区 M3 写入安全基线
+
+- [19 个隔离场景](research/17-multi-directory-m3-write-safety.md)重复两轮，结果一致。现有管理入口可复现登记过期、项目根变化、同名文件替换、链接目标和撤销父路径变化风险。普通回归 337 项通过，未覆盖这些风险的拒写要求。
+- 本轮没有新增写入入口。建议先加固已有操作，再决定是否开放附加目录单项启停。[原始观测](research/evidence/multi-directory-m3-write-baseline.json)仅针对当前开发树，未验证已发布版本。
+
+## 53. M3.1 现有管理入口写入保护
+
+- [实施及恢复说明](research/18-multi-directory-m31.md)与[19 个专项场景结果](research/evidence/multi-directory-m31-write-guards.json)。附加目录仍只读。旧回收站无父目录身份时需显式核对路径，取消保留记录。
+- 隔离副本类型检查、构建、344 项领域与发布测试、13 种尺寸 846 项布局断言、252 项鼠标断言、107 项导航断言、键盘交互、渲染、清单和 143 文件打包导入通过。真实 TUI 回归 AB 目录切换与 groups 分组探针。未修改用户安装，未发布。
+- 文件系统检查和改名仍有竞争窗口，批量仍按项报告结果。未验证远程挂载、多端并发修改和所有平台。
+
+## 54. M3.1 推送前审查
+
+- 新增回归用例，在工作区复核期间改写目录型技能的附件。修复前会把更新后的目录移入回收站。现在先复核工作区，再比对目录指纹，变化时拒绝删除并保留原目录。最终检查与文件移动之间仍有竞争窗口。
+- 40×16 布局在并行测试中有一次未读到详情错误提示，单独重跑三次均通过。测试在直接通知界面后增加了最长约 200 ms 的新输出等待，保留原断言。重跑 13 种尺寸共 846 项断言通过。
+- 隔离安装、类型检查、构建、345 项领域与发布测试、交互和 MCP 检查、清单与打包导入均通过。19 个写入场景与已记录结果一致，真实 dsh-TUI 0.22.0 的 AB 目录选择和 groups 分组探针通过。附加目录继续只读。

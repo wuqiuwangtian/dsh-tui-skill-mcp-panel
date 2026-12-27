@@ -1,0 +1,95 @@
+{
+  "hostVersion": "0.22.0",
+  "kernelVersion": "0.4.0-rc.1",
+  "nodeVersion": "26.13.1",
+  "initial": {
+    "backend": "dsh",
+    "cwd": "A",
+    "sessionUnchanged": true,
+    "sessionWorkspace": true,
+    "registryIdMatched": true,
+    "listed": [
+      "A"
+    ],
+    "resources": [
+      "A",
+      "B"
+    ],
+    "projectionVisible": false,
+    "projectionMeta": [
+      "environment"
+    ],
+    "recorded": "none",
+    "agentCwd": "A",
+    "agentCatalog": [
+      "MZERO-A-a",
+      "MZERO-A-agents-a",
+      "MZERO-A-same"
+    ]
+  },
+  "turns": [
+    {
+      "groupProbe": {
+        "repeatedCreateReusedId": true,
+        "distinctWorkspaceIdsAtA": 2,
+        "sameGitRoot": true,
+        "sameInstanceInChild": true,
+        "selectedSource": "project-dsh",
+        "storedMembers": 1,
+        "matchedSources": [
+          "project-dsh",
+          "project-agents"
+        ],
+        "removedViaShadowedSource": true,
+        "separateRootMatchesBeforeAdd": 0,
+        "previewSource": "MZERO-B-same",
+        "sharedGroupScopes": [
+          "A",
+          "B",
+          "global"
+        ],
+        "renameAndDeleteShared": true,
+        "staleSelectionRejected": true,
+        "unchangedFiles": true,
+        "keyboard": {
+          "visibleCount": 1,
+          "filteredRows": 2,
+          "afterRemoval": 0
+        }
+      },
+      "backend": "dsh",
+      "cwd": "A",
+      "sessionUnchanged": true,
+      "sessionWorkspace": true,
+      "registryIdMatched": true,
+      "listed": [
+        "A"
+      ],
+      "resources": [
+        "A",
+        "B"
+      ],
+      "projectionVisible": false,
+      "projectionMeta": [
+        "environment"
+      ],
+      "recorded": "match",
+      "agentCwd": "A",
+      "agentCatalog": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-A-same"
+      ]
+    }
+  ],
+  "firstRequest": {
+    "skills": [
+      "MZERO-A-a",
+      "MZERO-A-agents-a",
+      "MZERO-A-same"
+    ],
+    "other": [
+      "B"
+    ]
+  }
+}

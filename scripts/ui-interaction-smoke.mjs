@@ -87,7 +87,19 @@ const otherProject = join(root, 'other-project'), otherChild = join(otherProject
 await mkdir(join(otherProject, '.git'), { recursive: true }); await mkdir(otherChild)
 await mkdir(join(otherProject, '.dsh/skills'), { recursive: true })
 await writeFile(join(otherProject, '.dsh/skills/other-only.md'), SKILL('other-only'))
-const runtimeContext = { get: name => name === 'tuiWorkspaces' ? { listRegistry: async () => [{ path: otherChild, title: 'Other project' }] } : undefined }
+const attached = join(root, 'attached')
+await mkdir(join(attached, '.git'), { recursive: true })
+await mkdir(join(attached, '.agents/skills'), { recursive: true })
+const attachmentFile = join(attached, '.agents/skills/attached-only.md')
+await writeFile(attachmentFile, SKILL('attached-only'))
+const services = {
+  tuiWorkspaces: { listRegistry: async () => [{ id: 'here', path: project }, { path: otherChild, title: 'Other project' }] },
+  workspaceRegistry: {
+    resolveBySession: id => id === 'fixture' ? { id: 'here', defaultEnvironmentId: 'env' } : undefined,
+    environments: { get: id => ({ id, resources: [project, attached].map(path => ({ kind: 'dir', path })) }) },
+  },
+}
+const runtimeContext = { get: name => services[name] }
 const runtime = new ManagerRuntime(runtimeContext)
 await runtime.refresh('interaction-test')
 await runtime.ensureFresh()
@@ -102,7 +114,7 @@ function mcpStatus() {
 function TestHost() {
   const [backendId, bind] = React.useState('dsh')
   bindSession = bind
-  return React.createElement(Component, { React, ui, channel: { cwd: project, mcpStatus, backendCapabilities: { backendId, commands: ['mcp'] } }, close() {} })
+  return React.createElement(Component, { React, ui, channel: { cwd: project, mcpStatus, sessionRef: { backendId, sessionId: 'fixture' }, backendCapabilities: { backendId, commands: ['mcp'] } }, close() {} })
 }
 const instance = ui.renderSync(React.createElement(TestHost), {
   stdout,
@@ -607,9 +619,20 @@ try {
   await press('1'); await press('v'); await press('o')
   screen = await screenText()
   check('workspace picker uses public known list', screen.includes('Other project'))
+  check('default directory roles', screen.includes('主目录') && screen.includes('附加目录 · 只读'))
+  const beforePreview = runtime.snapshot().scan
+  await press('j'); await press('\r')
+  screen = await screenText()
+  check('read-only project inventory', screen.includes('只读浏览') && screen.includes('attached-only') && !screen.includes('alpha'))
+  await press('d'); await press(' '); await press('d')
+  screen = await screenText()
+  check('attachment details show source without claiming visibility', screen.includes('attached-only.md') && screen.includes('未确认当前会话加载'))
+  await press('\x1b'); await press('\x1b')
+  check('preview returns to picker with unchanged target', (await screenText()).includes('面板管理工作区') &&
+    runtime.snapshot().scan === beforePreview && await readFile(attachmentFile, 'utf8') === SKILL('attached-only'))
   await press('\x1b[B'); await press('\r'); await press('n')
   check('workspace cancel retains current scan', runtime.snapshot().scan.projectRoot === project)
-  await press('o'); await press('\x1b[B'); await press('\r'); await press('y')
+  await press('o'); await press('j'); await press('j'); await press('\r'); await press('y')
   screen = await screenText()
   check('workspace target root and list change', runtime.snapshot().scan.projectRoot === otherProject && screen.includes('other-only') && screen.includes('其他工作区'))
   check('workspace switch keeps process cwd', process.cwd() === project)

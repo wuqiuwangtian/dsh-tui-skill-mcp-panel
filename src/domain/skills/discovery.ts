@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { rememberSkill } from './write-identity.js'
 import { parseSkillDocument } from './frontmatter.js'
 import type {
   SkillForm,
@@ -207,7 +208,9 @@ async function createInstance(input: CreateInstanceInput): Promise<SkillInstance
 
   let raw: string
   try {
-    raw = await readFile(skillFile, 'utf8')
+    const bytes = await readFile(skillFile)
+    await rememberSkill(instance, bytes)
+    raw = bytes.toString('utf8')
   } catch (error) {
     instance.status = 'invalid'
     instance.invalidReason = `无法读取技能文件：${(error as Error).message}`
@@ -242,7 +245,7 @@ async function createInstance(input: CreateInstanceInput): Promise<SkillInstance
 /** Scan every root and resolve effective/shadowed instances. */
 export async function scanSkills(options: SkillScanOptions = {}): Promise<SkillScanResult> {
   const homes = resolveSkillHomes(options)
-  const roots = buildSkillRoots(options)
+  const roots = buildSkillRoots(options).filter(root => !options.projectOnly || root.scope === 'workspace')
   const warnings: string[] = []
   const instances: SkillInstance[] = []
   let providerOrder = 0

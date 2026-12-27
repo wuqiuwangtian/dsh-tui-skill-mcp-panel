@@ -1,0 +1,358 @@
+{
+  "A": {
+    "hostVersion": "0.22.0",
+    "kernelVersion": "0.4.0-rc.1",
+    "nodeVersion": "26.13.1",
+    "initial": {
+      "backend": "dsh",
+      "cwd": "A",
+      "sessionUnchanged": true,
+      "sessionWorkspace": true,
+      "registryIdMatched": true,
+      "listed": [
+        "A"
+      ],
+      "resources": [
+        "A"
+      ],
+      "projectionVisible": false,
+      "projectionMeta": [
+        "environment"
+      ],
+      "recorded": "none",
+      "agentCwd": "A",
+      "agentCatalog": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-A-same"
+      ],
+      "pickerRole": "主目录"
+    },
+    "turns": [
+      {
+        "backend": "dsh",
+        "cwd": "A",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "A"
+        ],
+        "resources": [
+          "A"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "A",
+        "agentCatalog": [
+          "MZERO-A-a",
+          "MZERO-A-agents-a",
+          "MZERO-A-same"
+        ],
+        "pickerRole": "主目录"
+      }
+    ],
+    "firstRequest": {
+      "skills": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-A-same"
+      ],
+      "other": []
+    }
+  },
+  "AB": {
+    "hostVersion": "0.22.0",
+    "kernelVersion": "0.4.0-rc.1",
+    "nodeVersion": "26.13.1",
+    "initial": {
+      "backend": "dsh",
+      "cwd": "A",
+      "sessionUnchanged": true,
+      "sessionWorkspace": true,
+      "registryIdMatched": true,
+      "listed": [
+        "A"
+      ],
+      "resources": [
+        "A",
+        "B"
+      ],
+      "projectionVisible": false,
+      "projectionMeta": [
+        "environment"
+      ],
+      "recorded": "none",
+      "agentCwd": "A",
+      "agentCatalog": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-A-same"
+      ],
+      "pickerRole": "主目录",
+      "previewed": "B"
+    },
+    "turns": [
+      {
+        "backend": "dsh",
+        "cwd": "A",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "A"
+        ],
+        "resources": [
+          "A",
+          "B"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "A",
+        "agentCatalog": [
+          "MZERO-A-a",
+          "MZERO-A-agents-a",
+          "MZERO-A-same"
+        ],
+        "pickerRole": "主目录",
+        "previewed": "B"
+      },
+      {
+        "backend": "dsh",
+        "cwd": "A",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "B"
+        ],
+        "resources": [
+          "B",
+          "A"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "A",
+        "agentCatalog": [
+          "MZERO-A-a",
+          "MZERO-A-agents-a",
+          "MZERO-A-same"
+        ],
+        "pickerRole": "附加目录",
+        "previewed": "B"
+      },
+      {
+        "backend": "dsh",
+        "cwd": "A",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "B"
+        ],
+        "resources": [
+          "B"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "A",
+        "agentCatalog": [
+          "MZERO-A-a",
+          "MZERO-A-agents-a",
+          "MZERO-A-same"
+        ],
+        "pickerRole": "不在默认目录中",
+        "previewed": "B"
+      },
+      {
+        "backend": "dsh",
+        "cwd": "A",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "A"
+        ],
+        "resources": [
+          "A"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "A",
+        "agentCatalog": [
+          "MZERO-A-a",
+          "MZERO-A-agents-a",
+          "MZERO-A-same"
+        ],
+        "pickerRole": "主目录"
+      }
+    ],
+    "firstRequest": {
+      "skills": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-A-same"
+      ],
+      "other": [
+        "B"
+      ]
+    }
+  },
+  "BA": {
+    "hostVersion": "0.22.0",
+    "kernelVersion": "0.4.0-rc.1",
+    "nodeVersion": "26.13.1",
+    "initial": {
+      "backend": "dsh",
+      "cwd": "B",
+      "sessionUnchanged": true,
+      "sessionWorkspace": true,
+      "registryIdMatched": true,
+      "listed": [
+        "B"
+      ],
+      "resources": [
+        "B",
+        "A"
+      ],
+      "projectionVisible": false,
+      "projectionMeta": [
+        "environment"
+      ],
+      "recorded": "none",
+      "agentCwd": "B",
+      "agentCatalog": [
+        "MZERO-B-agents-b",
+        "MZERO-B-b",
+        "MZERO-B-same"
+      ],
+      "pickerRole": "主目录",
+      "previewed": "A"
+    },
+    "turns": [
+      {
+        "backend": "dsh",
+        "cwd": "B",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "B"
+        ],
+        "resources": [
+          "B",
+          "A"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "B",
+        "agentCatalog": [
+          "MZERO-B-agents-b",
+          "MZERO-B-b",
+          "MZERO-B-same"
+        ],
+        "pickerRole": "主目录",
+        "previewed": "A"
+      }
+    ],
+    "firstRequest": {
+      "skills": [
+        "MZERO-B-agents-b",
+        "MZERO-B-b",
+        "MZERO-B-same"
+      ],
+      "other": [
+        "A"
+      ]
+    }
+  },
+  "fallback": {
+    "hostVersion": "0.22.0",
+    "kernelVersion": "0.4.0-rc.1",
+    "nodeVersion": "26.13.1",
+    "initial": {
+      "backend": "dsh",
+      "cwd": "A",
+      "sessionUnchanged": true,
+      "sessionWorkspace": true,
+      "registryIdMatched": true,
+      "listed": [
+        "A"
+      ],
+      "resources": [
+        "A",
+        "B"
+      ],
+      "projectionVisible": false,
+      "projectionMeta": [
+        "environment"
+      ],
+      "recorded": "none",
+      "agentCwd": "A",
+      "agentCatalog": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-G-same"
+      ],
+      "pickerRole": "主目录",
+      "previewed": "B"
+    },
+    "turns": [
+      {
+        "backend": "dsh",
+        "cwd": "A",
+        "sessionUnchanged": true,
+        "sessionWorkspace": true,
+        "registryIdMatched": true,
+        "listed": [
+          "A"
+        ],
+        "resources": [
+          "A",
+          "B"
+        ],
+        "projectionVisible": false,
+        "projectionMeta": [
+          "environment"
+        ],
+        "recorded": "match",
+        "agentCwd": "A",
+        "agentCatalog": [
+          "MZERO-A-a",
+          "MZERO-A-agents-a",
+          "MZERO-G-same"
+        ],
+        "pickerRole": "主目录",
+        "previewed": "B"
+      }
+    ],
+    "firstRequest": {
+      "skills": [
+        "MZERO-A-a",
+        "MZERO-A-agents-a",
+        "MZERO-G-same"
+      ],
+      "other": [
+        "B"
+      ]
+    }
+  }
+}

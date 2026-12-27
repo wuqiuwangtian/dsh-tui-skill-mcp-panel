@@ -1,0 +1,88 @@
+{
+  "attachmentOnly": {
+    "preview": true,
+    "managementRejected": true
+  },
+  "unregisteredBeforeSelection": {
+    "oldSelectionAccepted": true
+  },
+  "unregisteredAfterSelection": {
+    "sourcePresent": false,
+    "disabledPresent": true
+  },
+  "switchBackToSession": {
+    "sourcePresent": true,
+    "disabledPresent": false
+  },
+  "nearerGitRoot": {
+    "sourcePresent": false,
+    "disabledPresent": true,
+    "nowScansChild": true
+  },
+  "sameNameReplacement": {
+    "sourcePresent": false,
+    "disabledPresent": true,
+    "replacementMoved": true
+  },
+  "changedName": {
+    "sourcePresent": true,
+    "disabledPresent": false
+  },
+  "linkedBundle": {
+    "sharedDisabled": true
+  },
+  "occupiedTarget": {
+    "sourcePresent": true,
+    "disabledPresent": true
+  },
+  "danglingTarget": {
+    "sourcePresent": false,
+    "disabledPresent": true,
+    "linkPreserved": false
+  },
+  "changedRootImport": {
+    "previousRoot": true,
+    "newRoot": false
+  },
+  "deleteReplacement": {
+    "replacementMoved": true,
+    "finalContentPreserved": true
+  },
+  "linkedBundleDelete": {
+    "linkMoved": true,
+    "targetUntouched": true,
+    "linkAtOriginalPath": true
+  },
+  "batchSecondChanged": {
+    "firstDisabled": true,
+    "secondUntouched": true,
+    "errorReported": true
+  },
+  "sameNameOtherSource": {
+    "selectedDisabled": true,
+    "sharedUntouched": true,
+    "sharedNowEffectiveInScan": true
+  },
+  "replacedParentToggle": {
+    "originalUntouched": true,
+    "otherProjectDisabled": true
+  },
+  "undo-original": {
+    "restored": 1,
+    "conflicts": 0,
+    "failed": 0,
+    "restoredIntoReplacement": false
+  },
+  "undo-occupied": {
+    "restored": 0,
+    "conflicts": 1,
+    "failed": 0,
+    "restoredIntoReplacement": false
+  },
+  "undo-replacedParent": {
+    "restored": 1,
+    "conflicts": 0,
+    "failed": 0,
+    "restoredIntoReplacement": true
+  }
+}

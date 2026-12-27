@@ -16,14 +16,15 @@ import type { ComponentType, ReactNode } from 'react'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { TuiSceneProps } from '@deepseek-harness-tui/dsh-tui/scenes'
 import { backupsRoot } from '../domain/store.js'
-import { groupMemberCount } from '../domain/groups.js'
+import { groupMemberCount, type SkillGroup } from '../domain/groups.js'
 import { describeMcpConfig, type McpRowView } from '../domain/mcp/patch.js'
 import { configChanges, fieldDisplay, fieldInput, patchMcpField, validateMcpConfig, type McpConfig, type McpField } from '../domain/mcp/model.js'
 import type { McpEditSession } from '../domain/mcp/crud.js'
 import { filterMcpRows, groupsForMcpProfile, mcpGroupIds, mcpMemberKey, unmatchedMcpMembers, type McpStatusFilter } from '../domain/mcp/groups.js'
 import { splitFrontmatter } from '../domain/skills/frontmatter.js'
 import type { SkillInstance, SkillScanResult, SkillSource, SkillStatus } from '../domain/skills/types.js'
-import { filterSkills, SKILL_STATUS_FILTERS, type SkillStatusFilter } from '../domain/skills/filter.js'
+import { filterSkills, indexSkillRows, SKILL_STATUS_FILTERS, type SkillStatusFilter } from '../domain/skills/filter.js'
+import type { DirectoryTarget } from '../host/workspaces.js'
 import type { ManagerRuntime, ManagerState, McpConflictView, McpRestoreConflictView } from '../host/manager-runtime.js'
 import { cellWidth, firstLines, inputTail, oneLine, padToWidth, truncateToWidth, wrapTextLines } from '../shared/format.js'
 
@@ -129,7 +130,7 @@ const HELP_LINES = [
   '  d                  删除选中/标记技能（回收站，可撤销）',
   '  u                  撤销最近一次删除',
   '  a                  添加技能（本地路径导入）',
-  '  o                  选择面板管理工作区；不切换聊天会话',
+  '  o                  选择管理目标或只读浏览默认环境目录；不切换会话',
   '  i / p              原文件全文 / 完整路径（只读，可滚动）',
   '  g                  把选中/标记技能加入或移出分组',
   '  f                  技能状态筛选；与搜索、作用域、分组组合',
@@ -367,7 +368,7 @@ function versionLines(state: ManagerState, sources = true): string[] {
   return lines
 }
 
-function skillDetailLines(instance: SkillInstance | undefined, state: ManagerState, width: number): string[] {
+function skillDetailLines(instance: SkillInstance | undefined, state: ManagerState, width: number, sharedName: boolean): string[] {
   if (instance === undefined) {
     return ['（未选择技能）', '', '用 ↑/↓ 选择左侧列表中的技能。']
   }
@@ -379,6 +380,7 @@ function skillDetailLines(instance: SkillInstance | undefined, state: ManagerSta
     lines.push(...wrapTextLines([line], width))
   }
   sharedNotice([instance]).forEach(push)
+  if (sharedName) push(instance.scope === 'global' ? '全局同名技能共享分组。' : '同一项目根下的同名技能共享分组。')
   push(
     `状态 ${STATUS_LABELS[instance.status]} · 来源 ${SOURCE_LABELS[instance.source]} · rank ${instance.rank} · ${instance.scope === 'workspace' ? '工作区' : '全局'}`,
   )
@@ -420,11 +422,17 @@ type FocusArea = 'tabs' | 'scope' | 'list' | 'detail' | 'body'
 
 const HELP_HINTS = '? 帮助'
 
+function groupImpact(group: SkillGroup): string {
+  const projects = Object.keys(group.scopes).filter(key => key !== 'global' && group.scopes[key]?.length).length
+  const scope = [projects ? `${projects} 个项目` : '', group.scopes.global?.length ? '全局' : ''].filter(Boolean).join('及')
+  return scope ? `影响 ${scope}，共 ${groupMemberCount(group)} 个成员。所有项目共享此分组。` : '此组暂无成员。所有项目共享此分组。'
+}
+
 type Modal =
   | { kind: 'confirm'; title: string; message: string[]; danger?: boolean; onConfirm: () => void; onCancel?: () => void }
   | { kind: 'input'; title: string; label: string; value: string; hint?: string; secret?: boolean; multiline?: boolean; preserveWhitespace?: boolean; validate?: (value: string) => string | undefined; onSubmit: (value: string) => void; onCancel?: () => void }
   | { kind: 'select'; title: string; options: { id: string; label: string; hint?: string }[]; index: number; onSubmit: (id: string) => void; onCancel?: () => void }
-  | { kind: 'info'; title: string; lines: string[] }
+  | { kind: 'info'; title: string; lines: string[]; onCancel?: () => void }
   | { kind: 'reader'; title: string; instance: SkillInstance }
 
 const MCP_CONNECTION_LABELS = {
@@ -546,8 +554,12 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
     const profileGroups = profilePath === undefined ? {} : groupsForMcpProfile(state.config.mcpGroups, profilePath)
     const mcpGroupEntries = Object.entries(profileGroups).sort((left, right) => left[1].name.localeCompare(right[1].name))
     const unmatchedMembers = profilePath === undefined ? [] : unmatchedMcpMembers(state.config.mcpGroups, profilePath, state.mcp.rows)
+    const skillRows = React.useMemo(() => indexSkillRows(scan), [scan, scan?.instances])
+    const skillGroupRows = React.useMemo(() => groupEntries.map(([id, group]) => ({
+      id, name: group.name, count: groupMemberCount(group), visible: skillRows.matches(group),
+    })), [state.groups, skillRows])
     const groupListEntries = groupKind === 'skills'
-      ? groupEntries.map(([id, group]) => ({ id, name: group.name, count: groupMemberCount(group), visible: (group.scopes[scan?.projectRoot ?? 'workspace'] ?? []).length + (group.scopes.global ?? []).length }))
+      ? skillGroupRows
       : mcpGroupEntries.map(([id, group]) => ({ id, name: group.name, count: group.members.length,
         visible: state.mcp.rows.filter((row) => group.members.includes(mcpMemberKey(row))).length }))
     const selectedGroupId = groupListEntries.some((group) => group.id === groupSelectedId) ? groupSelectedId : groupListEntries[0]?.id
@@ -643,7 +655,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         : contentWidth
     const listInner = listWidth - 6
     const nameWidth = Math.max(10, Math.min(28, listInner - 18))
-    const detailLines = React.useMemo(() => skillDetailLines(selected, state, detailWidth - 4), [selected, state.detail, detailWidth])
+    const detailLines = React.useMemo(() => skillDetailLines(selected, state, detailWidth - 4, !!selected && skillRows.shared(selected)), [selected, state.detail, detailWidth, skillRows])
     const detailAt = Math.min(detailOffset, Math.max(0, detailLines.length - bodyRows))
     const bodyLines = diagnosticLines(state, contentWidth - 4)
     const diagAt = Math.min(diagOffset, Math.max(0, bodyLines.length - bodyRows))
@@ -677,9 +689,9 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
       return true
     }
 
-    const applySkillAction = async (targets: SkillInstance[], action: 'toggle' | 'delete'): Promise<void> => {
+    const applySkillAction = async (targets: SkillInstance[], action: 'toggle' | 'delete', confirmed?: ReadonlyMap<SkillInstance, string>): Promise<void> => {
       try {
-        const lines = action === 'toggle' ? await runtime.toggleSkills(targets) : await runtime.deleteSkillInstances(targets)
+        const lines = action === 'toggle' ? await runtime.toggleSkills(targets) : await runtime.deleteSkillInstances(targets, confirmed)
         if (lines === undefined) return
         setMarked(current => new Set([...current].filter(id => !marked.has(id))))
         if (targets.length > 1) setModal({ kind: 'info', title: action === 'toggle' ? '批量启停结果' : '批量删除结果', lines })
@@ -714,7 +726,9 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         runtime.setStatus('没有可删除的技能', 'warning')
         return
       }
-      setModal({
+      const pending: Modal = { kind: 'info', title: '检查技能目录', lines: ['正在核对待删除文件…'] }
+      setModal(pending)
+      void Promise.resolve(runtime.prepareSkillDelete?.(targets)).then(confirmed => setModal(current => current === pending ? {
         kind: 'confirm',
         title: '删除技能',
         danger: true,
@@ -731,9 +745,9 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
           ]),
         ],
         onConfirm: () => {
-          void applySkillAction(targets, 'delete')
+          void applySkillAction(targets, 'delete', confirmed)
         },
-      })
+      } : current))
     }
 
     const runUndoSkills = (): void => {
@@ -742,18 +756,21 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         const entry = outcome?.conflictEntries?.[0]
         if (entry === undefined || outcome?.batchId === undefined) return
         const batchId = outcome.batchId
+        const review = outcome.review?.[entry.entryId]
         const otherScope = entry.scope === 'global' ? 'workspace' : 'global'
         const showChoices = (): void => setModal({
-          kind: 'select', title: `恢复冲突 · ${entry.name}`, index: 0,
+          kind: 'select', title: review ? '原目录身份未确认 · 选择恢复位置' : `恢复冲突 · ${entry.name}`, index: 0,
           options: [
             { id: 'cancel', label: '取消（保留回收站与占用对象）' },
-            { id: 'replace', label: '覆盖前备份，再恢复到原位置…' },
+            ...(review === 'alternate' ? [] : [review === 'original'
+              ? { id: 'original', label: '检查当前原路径并确认恢复（不覆盖）…' }
+              : { id: 'replace', label: '覆盖前备份，再恢复到原位置…' }]),
             { id: 'scope', label: `恢复到${SCOPE_LABELS[otherScope]}…` },
           ],
           onSubmit: (choice) => {
             if (choice === 'cancel') return
             void (async () => {
-              const session = await runtime.openSkillRecovery(batchId, entry.entryId, choice === 'replace' ? 'replace' : 'scope', otherScope)
+              const session = await runtime.openSkillRecovery(batchId, entry.entryId, choice === 'original' ? 'original' : choice === 'replace' ? 'replace' : 'scope', otherScope)
               if (session === undefined) {
                 setModal({ kind: 'info', title: '无法准备恢复', lines: [runtime.snapshot().statusMessage?.text ?? '请重新按 u 并检查恢复记录'] })
                 return
@@ -761,7 +778,8 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
               setModal({ kind: 'confirm', title: '确认恢复技能', danger: choice === 'replace',
                 message: [`技能：${session.entry.name}`, `原作用域：${SCOPE_LABELS[session.entry.scope as 'global' | 'workspace']}`,
                   `回收站：${session.entry.trashPath}`, `恢复到：${session.destination}`,
-                  ...(session.backupDir === undefined ? ['目标作用域不同，原占用对象保留；目标已存在或同名时拒绝。']
+                  ...(choice === 'original' ? ['无法确认原目录身份，请核实上方路径。目标已存在或同名时拒绝。']
+                    : session.backupDir === undefined ? ['目标作用域不同，原占用对象保留；目标已存在或同名时拒绝。']
                     : [`覆盖前备份：${session.backupDir}/entity`, '确认后先复制并校验备份，再移走占用对象；备份失败不开始替换。']),
                   '写入前重查源、目标和清单；发生变化会停止。其他冲突保持原状。'],
                 onCancel: showChoices,
@@ -801,7 +819,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
             ],
             index: 0,
             onSubmit: (id) => {
-              void runtime.addSkillFromPath(sourcePath, id === 'global' ? 'global' : 'workspace')
+              void runtime.addSkillFromPath(sourcePath, id === 'global' ? 'global' : 'workspace', scan)
             },
           })
         },
@@ -1116,6 +1134,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         runtime.setStatus('先选择一个技能', 'warning')
         return
       }
+      const linked = targets.some(skillRows.shared)
       const options: { id: string; label: string; hint?: string }[] = groupEntries.map(([id, group]) => {
         const allIn = targets.every((instance) => runtime.groupIdsFor(instance).includes(id))
         return {
@@ -1127,7 +1146,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
       options.push({ id: '__new__', label: '＋ 新建分组…' })
       setModal({
         kind: 'select',
-        title: `分组（${targets.length} 个技能）`,
+        title: linked ? '分组 · 同作用域同名项同步加入或移出' : `分组（${targets.length} 个技能）`,
         options,
         index: 0,
         onSubmit: (id) => {
@@ -1135,6 +1154,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
             setModal({
               kind: 'input',
               title: '新建分组',
+              hint: linked ? '同一项目根或全局范围内的同名文件共享分组。' : undefined,
               label: '分组名称',
               value: '',
               onSubmit: (name) => {
@@ -1234,6 +1254,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         kind: 'input',
         title: '重命名分组',
         label: '新的分组名称',
+        hint: groupKind === 'skills' && state.groups[selectedGroupId] ? groupImpact(state.groups[selectedGroupId]) : undefined,
         value: group?.name ?? '',
         onSubmit: (name) => {
           if (groupKind === 'mcp') void runtime.renameMcpGroup(selectedGroupId, name)
@@ -1251,7 +1272,8 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
       setModal({
         kind: 'confirm',
         title: '删除分组',
-        message: [`删除分组 "${group?.name ?? selectedGroupId}"？`, groupKind === 'mcp' ? '只删除分组元数据；MCP 配置、连接状态不变。' : '只删除分组元数据，不会删除任何技能。'],
+        message: [`删除分组 "${group?.name ?? selectedGroupId}"？`, groupKind === 'mcp' ? '只删除分组元数据；MCP 配置、连接状态不变。' : '只删除分组元数据，不会删除任何技能。',
+          ...(groupKind === 'skills' && state.groups[selectedGroupId] ? [groupImpact(state.groups[selectedGroupId])] : [])],
         onConfirm: () => {
           if (groupKind === 'mcp') void runtime.deleteMcpGroup(selectedGroupId)
           else void runtime.deleteGroupById(selectedGroupId)
@@ -1328,31 +1350,86 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
       setDetailOffset(0)
     }
 
+    const openDirectory = (sid: string, target: DirectoryTarget, back: () => void): void => {
+      const pending: Modal = { kind: 'info', title: '只读浏览', onCancel: back, lines: ['正在读取项目技能…'] }
+      setModal(pending)
+      void runtime.previewDirectory(sid, target).catch(() => undefined).then(result => {
+        if (!result) {
+          setModal(m => m === pending ? { kind: 'info', title: '目录不可用', lines: ['目录已变化或无法读取，请重新打开工作区列表。'] } : m)
+          return
+        }
+        const { skills, projectRoot, warnings, sharedRoots = [] } = result
+        const sharedRoot = sharedRoots.length > 0
+        const list: Extract<Modal, { kind: 'select' }> = { kind: 'select', title: `只读浏览${sharedRoot ? ' · 共用项目根' : ''} · ${basename(target.cwd)} · ${skills.length} 项`, index: 0, onCancel: back,
+          options: [
+            ...skills.map((skill, i) => ({ id: String(i), label: oneLine(skill.name, 100), hint: `${SOURCE_LABELS[skill.source]} · ${STATUS_LABELS[skill.status]}${skill.groups?.length ? ' · ◆' + skill.groups.join('/') : ''}` })),
+            { id: ':path', label: warnings.length ? `路径及扫描警告（${warnings.length}）` : '查看目录与发现根', hint: projectRoot },
+          ], onSubmit: key => {
+            const skill = skills[Number(key)]
+            const lines = [`默认环境目录：${target.cwd}`, `发现根：${projectRoot}`, '仅显示项目磁盘状态，未确认当前会话加载。']
+            if (sharedRoot) lines.push('以下目录共用项目根和技能分组：', ...sharedRoots)
+            if (skill) {
+              lines.push(`文件：${skill.skillFile}`, `${SOURCE_LABELS[skill.source]} · ${STATUS_LABELS[skill.status]}`,
+                `分组：${skill.groups?.join('、') || '未分组'}`)
+              if (skill.sharedName) lines.push('同一项目根下的同名技能共享分组。')
+              lines.push(skill.invalidReason ?? skill.description)
+            }
+            else lines.push(...warnings)
+            setModal({ kind: 'info', title: skill?.name ?? '目录详情', lines, onCancel: () => setModal({ ...list, index: skill ? Number(key) : skills.length }) })
+          } }
+        setModal(m => m === pending ? list : m)
+      })
+    }
+
     const openWorkspaces = (): void => {
       if (state.busy) { runtime.setStatus('已有操作在进行中，请稍候…', 'warning'); return }
-      void runtime.refreshWorkspaces().then(() => {
+      const sid = channel.sessionRef?.backendId === 'dsh' ? channel.sessionRef.sessionId : undefined
+      const loading: Modal = { kind: 'info', title: '工作区', lines: ['正在读取工作区…'] }
+      setModal(loading)
+      void runtime.refreshWorkspaces(sid).then((directories = []) => {
         const workspaces = runtime.snapshot().workspaces
         const current = workspaces?.currentCwd ?? scan?.cwd ?? ''
-        const entries = [{ cwd: current, label: '当前会话工作区', projectRoot: workspaces?.currentProjectRoot ?? current, present: true },
+        const here = directories.find(row => row.cwd === current)
+        const role = !directories.length ? '' : !here ? ' · 不在默认目录中' : here.main ? ' · 主目录' : ' · 附加目录'
+        const entries = [{ cwd: current, label: role ? '当前会话' + role : '当前会话工作区', projectRoot: workspaces?.currentProjectRoot ?? current, present: true },
           ...(workspaces?.entries ?? []).filter(entry => entry.cwd !== current)]
-        setModal({ kind: 'select', title: '面板管理工作区 · 不切换会话', index: Math.max(0, entries.findIndex(entry => entry.cwd === workspaces?.selectedCwd)),
-          options: [
-            ...entries.map(entry => ({ id: entry.cwd, label: `${entry.label}${entry.present ? '' : '（目录不存在）'}`, hint: entry.cwd })),
-            { id: ':info', label: '查看当前完整路径与服务状态', hint: workspaces?.warning ?? '只管理本机目录；MCP 始终为当前 profile' },
-          ], onSubmit: id => {
+        const previews = directories.filter(row => row.cwd !== current)
+        const options = entries.map((entry, i) => ({
+          id: String(i), hint: directories.length && columns < 64 ? '' : entry.cwd,
+          label: `${i && previews.length ? '管理 · ' : ''}${entry.label}${entry.present ? '' : '（目录不存在）'}`,
+        }))
+        options.splice(1, 0, ...previews.map((row, i) => ({
+          id: 'view:' + i, hint: columns < 64 ? '' : row.cwd,
+          label: `${row.main ? '主目录' : '附加目录'} · 只读${row.present ? '' : '（不可用）'} · ${basename(row.cwd)}`,
+        })))
+        options.push({ id: ':info', label: '查看当前完整路径与服务状态', hint: workspaces?.warning ?? '只管理本机目录；MCP 始终为当前 profile' })
+        const picker: Extract<Modal, { kind: 'select' }> = {
+          kind: 'select', title: '面板管理工作区 · 不切换会话', options,
+          index: Math.max(0, options.findIndex(item => entries[Number(item.id)]?.cwd === workspaces?.selectedCwd)),
+          onSubmit: id => {
             if (id === ':info') {
               setModal({ kind: 'info', title: '工作区路径与服务状态', lines: [
-                `当前会话：${current}`, `面板目标：${scan?.cwd ?? current}`, `实际发现根：${scan?.projectRoot ?? current}`,
+                `当前会话：${current}${role}`, `面板目标：${scan?.cwd ?? current}`, `实际发现根：${scan?.projectRoot ?? current}`,
+                ...(directories.length ? ['所属工作区的默认环境（会话绑定未确认）',
+                  ...directories.map(row => `${row.main ? '主目录' : '附加目录'}：${row.cwd}${row.present ? '' : '（不可用）'}`)]
+                  : ['未确认默认环境，仅显示原有本地管理入口。']),
                 workspaces?.warning ?? '已读取公开工作区服务；只管理本机目录', 'MCP 始终管理当前 profile；此处不切换聊天会话。',
               ] }); return
             }
-            const entry = entries.find(item => item.cwd === id)
+            if (id.startsWith('view:') && sid) {
+              const target = previews[Number(id.slice(5))]
+              if (!target) return
+              openDirectory(sid, target, () => setModal({ ...picker, index: options.findIndex(item => item.id === id) }))
+              return
+            }
+            const entry = entries[Number(id)]
             if (!entry?.present) { runtime.setStatus('工作区目录不存在，请刷新或选择其他项', 'warning'); return }
             setModal({ kind: 'confirm', title: '切换面板管理目标', message: [
               `目录：${entry.cwd}`, `实际技能发现根：${entry.projectRoot}`,
               '只切换面板；不改变当前聊天会话。启停、添加和删除会作用于此目标目录。',
-            ], onConfirm: () => { void runtime.selectWorkspace(id) } })
-          } })
+            ], onConfirm: () => { void runtime.selectWorkspace(entry.cwd, entry) } })
+          } }
+        setModal(m => m === loading ? picker : m)
       })
     }
 
@@ -1458,7 +1535,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
         }
         const next = textOffset(key, char, modalAt, modalLines.length, modalRows)
         if (next !== undefined) setModalOffset(next)
-        else if (key.escape || key.return || char === 'q') setModal(undefined)
+        else if (key.escape || key.return || char === 'q') cancelModal()
         return
       }
 
@@ -2256,10 +2333,18 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
     // ── groups tab ──────────────────────────────────────────────────────────
     const activeGroupFilter = groupKind === 'mcp' ? mcpGroupFilter : groupFilter
     const groupStart = Math.max(0, Math.min(selectedGroupIndex - Math.floor((bodyRows - 2) / 2), groupListEntries.length - bodyRows + 2))
+    const groupLine = (group: typeof groupListEntries[number]): string => {
+      const stats = groupKind === 'skills'
+        ? columns < 72 ? `成员${group.count} 匹配${group.visible}行` : `${group.count} 个成员 · 当前匹配 ${group.visible} 行`
+        : columns < 72 ? `${group.visible}/${group.count}项` : `${group.count} 个成员（当前可见 ${group.visible}）`
+      const suffix = `  ${stats}${activeGroupFilter === group.id ? ' ◆' : ''}`
+      const width = contentWidth - 6
+      return displayLine(padToWidth(group.name, Math.max(1, width - cellWidth(suffix))) + suffix, width)
+    }
     const groupRows = groupListEntries.length === 0
       ? [<Text key="groups-empty" dimColor wrap="wrap">{`还没有${groupKind === 'mcp' ? '当前 profile 的 MCP' : '技能'}分组。按 a 新建，或在${groupKind === 'mcp' ? 'MCP' : '技能'}页按 g 添加成员。`}</Text>]
       : groupListEntries.slice(groupStart, groupStart + Math.max(1, bodyRows - 2)).map((group) => rowNode(group.id,
-          displayLine(`${padToWidth(group.name, Math.max(12, contentWidth - (columns < 72 ? 16 : 40)))}  ${columns < 72 ? `${group.visible}/${group.count}项` : `${group.count} 个成员（当前可见 ${group.visible}）`}${activeGroupFilter === group.id ? ' ◆' : ''}`, contentWidth - 6), {
+          groupLine(group), {
             selected: group.id === selectedGroupId, dim: group.count === 0,
             onClick: () => setGroupSelectedId(group.id),
           }))
@@ -2273,7 +2358,7 @@ export function createManagerScene(runtime: ManagerRuntime, sceneId: string): Co
       children: [
         <Box key="group-kind" flexDirection="row" height={1}>
           {(['skills', 'mcp'] as const).map((kind) => <Box key={kind} flexShrink={0} onClick={() => setGroupKind(kind)}><Text color={groupKind === kind ? 'accent' : undefined} bold={groupKind === kind}>{`[${kind === 'skills' ? '技能' : 'MCP'}] `}</Text></Box>)}
-          <Text dimColor wrap="truncate">{columns < 72 ? 't 切换 · 可见/总数' : groupKind === 'mcp' ? `t 切换 · profile: ${profilePath === undefined ? '(未知)' : basename(dirname(profilePath))}` : 't 切换 · 技能分组共享 web 配置'}</Text>
+          <Text dimColor wrap="truncate">{columns < 72 ? groupKind === 'mcp' ? 't 切换 · 可见/总数' : 't 切换 · 按名归组' : groupKind === 'mcp' ? `t 切换 · profile: ${profilePath === undefined ? '(未知)' : basename(dirname(profilePath))}` : 't 切换 · 技能分组共享 web 配置'}</Text>
         </Box>,
         ...groupRows,
         ...(groupKind === 'mcp' ? [<Text key="group-note" dimColor wrap="truncate">{`未匹配引用 ${unmatchedMembers.length} · i 查看成员；删除后保留归属供撤销恢复。`}</Text>] : []),

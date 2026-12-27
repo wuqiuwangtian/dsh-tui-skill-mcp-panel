@@ -151,6 +151,8 @@ for (const [columns, rows] of sizes) {
     await check('design-detail-navigation', s => columns < 64 ? s.includes('列表 › 详情') && s.includes('←返回') && !s.includes('技能列表') : s.includes('技能列表') && s.includes('详情'))
     const loadedDetail = runtime.state.detail
     runtime.state.detail = { ...loadedDetail, status: 'error', error: `READ-ERROR ${word}` }; runtime.notify()
+    // A direct notification skips the keypress delay. Wait for fresh output before checking the frame.
+    for (let i = 0; i < 20 && stdout.chunks.length === consumed; i++) await sleep(10)
     await check('detail-error-clamps-offset', (s) => s.includes('读取失败') && s.includes('READ-ERROR'))
     runtime.state.detail = { ...loadedDetail, content: Array.from({ length: 450 }, (_, i) => `large-line-${i}`).join('\n') }; runtime.notify()
     await sleep(80)
@@ -181,6 +183,7 @@ for (const [columns, rows] of sizes) {
     await check('quick-group-picker-cancel', s => s.includes('技能列表') && !s.includes('技能分组筛选'))
     await press('3'); await press('\x1b[F')
     await check('last-group-reachable', (s) => s.includes('group-059'))
+    await check('group-members-and-matches', s => s.includes(columns < 72 ? '成员0 匹配0行' : '0 个成员 · 当前匹配 0 行'))
     await press('\x1b[H'); await press('\x1b[A'); await press('a')
     await check('group-actions-from-tabs', (s) => s.includes('分组名称'))
     await press('\x1b')

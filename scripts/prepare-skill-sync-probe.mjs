@@ -9,7 +9,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const hostDir = resolve(process.argv[2] ?? '')
 assert.ok(process.argv[2], 'usage: node scripts/prepare-skill-sync-probe.mjs <CLI-installed host directory>')
-assert.ok(['0.19.0', '0.20.0', '0.20.1', '0.20.2', '0.21.1'].includes(JSON.parse(await readFile(join(hostDir, 'package.json'), 'utf8')).version), 'review catalog observer internals before using a new host')
 const cli = await realpath(execFileSync('which', ['dsh'], { encoding: 'utf8' }).trim())
 const req = createRequire(cli)
 const skillModule = req.resolve('@deepseek-ai/dsh-skill')
@@ -38,7 +37,7 @@ await writeFile(probe.launcher, launcher.replace("export TERM=", `export DSH_BUN
 const observer = join(root, 'skill-sync-observer.mjs')
 await writeFile(observer, `import fs from 'node:fs'
 import { createHash } from 'node:crypto'
-import { serviceForAgent } from ${JSON.stringify(hostModule(hostDir, probe.hostVersion, 'lib/types/dsh-adapter/presets.js', 'V4OK6JUQ'))}
+import { serviceForAgent } from ${JSON.stringify(hostModule(hostDir, probe.hostVersion, 'presets'))}
 import { isModelInvocable, isUserInvocable } from ${JSON.stringify(pathToFileURL(skillModule).href)}
 export const name = 'skill-sync-observer'
 export function apply(ctx) {

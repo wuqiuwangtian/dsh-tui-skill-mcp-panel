@@ -10,6 +10,9 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import { entityFingerprint } from '../domain/skills/move.js'
+import { directoryIdentity } from '../domain/skills/write-identity.js'
+import { indexSkillRows } from '../domain/skills/filter.js'
 import { scanSkills } from '../domain/skills/index.js'
 import { findProjectRoot } from '../domain/skills/discovery.js'
 import { readSkillPreview, SkillTextReader } from '../domain/skills/text-reader.js'
@@ -77,7 +80,7 @@ import {
   type ToolRegistryLike,
   type TuiSceneServiceLike,
 } from '../shared/seams.js'
-import { readKnownWorkspaces, type WorkspaceState } from './workspaces.js'
+import { readDefaultDirectories, readKnownWorkspaces, sameWorkspace, type KnownWorkspace, type DirectoryTarget, type WorkspaceState } from './workspaces.js'
 import { collectVersions, type HostVersionService, type RuntimeVersions } from './versions.js'
 
 const PROBED_SERVICES = [
@@ -308,6 +311,9 @@ export class ManagerRuntime {
   private tabSave: Promise<void> = Promise.resolve()
   private currentCwd = process.cwd()
   private selectedCwd = this.currentCwd
+  private selectedWorkspace?: KnownWorkspace
+  private scanDirectory?: string
+  private importRoots = new Map<string, string | undefined>()
   private refreshGeneration = 0
   private versionRequest = 0
   private pendingMcpConflict?: { view: McpConflictView; intent: McpWriteIntent; plan?: McpConflictPlan; confirmation?: string }
@@ -485,8 +491,15 @@ export class ManagerRuntime {
     this.scanStartedAt = Date.now()
     this.patchState({ status: this.state.scan === undefined ? 'loading' : this.state.status, refreshing: true, refreshReason: reason })
     try {
+      const identity = await directoryIdentity(cwd).catch(() => undefined)
       const scan = await scanSkills({ cwd })
+      const importRoots = new Map<string, string | undefined>()
+      for (const target of [join(scan.projectRoot, '.dsh', 'skills'), join(scan.dshHome, 'skills')]) {
+        importRoots.set(target, await directoryIdentity(target, true).catch(() => undefined))
+      }
       if (this.disposed || generation !== this.refreshGeneration) return
+      this.scanDirectory = identity
+      this.importRoots = importRoots
       this.captureCapabilities()
       this.detailRequest++
       this.patchState({ status: 'ready', scan, error: undefined, refreshing: false, detail: { status: 'idle' } })
@@ -536,9 +549,35 @@ export class ManagerRuntime {
     await this.tabSave
   }
 
-  async refreshWorkspaces(): Promise<void> {
+  async refreshWorkspaces(sessionId?: string): Promise<DirectoryTarget[]> {
     const result = await readKnownWorkspaces(getService(this.ctx, 'tuiWorkspaces'), this.currentCwd)
     if (!this.disposed) this.patchState({ workspaces: { currentCwd: this.currentCwd, currentProjectRoot: findProjectRoot(this.currentCwd), selectedCwd: this.selectedCwd, ...result } })
+    if (!sessionId || this.disposed) return []
+    return readDefaultDirectories(getService(this.ctx, 'workspaceRegistry'), sessionId, result.entries)
+  }
+
+  /** Inventory is deliberately detached from selectedCwd, state.scan and all write paths. */
+  async previewDirectory(sessionId: string, target: DirectoryTarget) {
+    const directories = await this.refreshWorkspaces(sessionId)
+    const fresh = directories.find(row => row.workspaceId === target.workspaceId && row.environmentId === target.environmentId
+      && row.cwd === target.cwd && row.main === target.main)
+    if (this.disposed || !fresh?.present) return
+    const scan = await scanSkills({ cwd: fresh.cwd, projectOnly: true })
+    const index = indexSkillRows(scan)
+    const groups = this.state.groups
+    const sharedWith = new Set(directories.filter(row => row.present).map(row => row.cwd))
+    sharedWith.add(this.currentCwd)
+    sharedWith.add(this.selectedCwd)
+    return {
+      projectRoot: scan.projectRoot, warnings: scan.warnings,
+      sharedRoots: [...sharedWith].filter(cwd => cwd !== fresh.cwd && findProjectRoot(cwd) === scan.projectRoot),
+      skills: scan.instances.map(row => ({
+        name: row.name, source: row.source, status: row.status, skillFile: row.skillFile,
+        description: row.description.slice(0, 4096), invalidReason: row.invalidReason,
+        sharedName: index.shared(row),
+        groups: groupIdsForSkill(groups, scan.projectRoot, row.name).map(id => groups[id]!.name).sort(),
+      })),
+    }
   }
 
   /** Scene channel cwd is the session truth; never chdir the host process. */
@@ -554,24 +593,33 @@ export class ManagerRuntime {
       if (!await stat(cwd).then(info => info.isDirectory(), () => false)) {
         this.setStatus('当前会话目录不可访问；面板仍显示原本地目标', 'warning'); return
       }
+      this.selectedWorkspace = undefined
       this.currentCwd = cwd
       this.selectedCwd = cwd
       await this.refresh('session-cwd')
     })
   }
 
-  async selectWorkspace(cwd: string): Promise<boolean> {
+  private async registered(entry: KnownWorkspace): Promise<boolean> {
+    const { entries } = await readKnownWorkspaces(getService(this.ctx, 'tuiWorkspaces'), this.currentCwd)
+    return entries.some(row => sameWorkspace(entry, row))
+  }
+
+  async selectWorkspace(cwd: string, expected?: KnownWorkspace): Promise<boolean> {
     return (await this.withBusy(async () => {
-      if (cwd !== this.currentCwd && !this.state.workspaces?.entries.some(entry => entry.cwd === cwd && entry.present)) {
-        this.setStatus('该工作区不在可用的本地列表中，请刷新后重试', 'warning'); return false
+      const entry = cwd === this.currentCwd ? undefined : expected ?? this.state.workspaces?.entries.find(row => row.cwd === cwd)
+      if (cwd !== this.currentCwd && (!entry || entry.cwd !== cwd || !await this.registered(entry))) {
+        this.setStatus('工作区登记、目录或项目根已变化，请重新打开工作区列表', 'warning'); return false
       }
       if (!await stat(cwd).then(info => info.isDirectory(), () => false)) {
         this.setStatus('工作区目录已不存在，保留原视图；请刷新列表', 'warning'); return false
       }
       const previous = this.selectedCwd
+      const oldEntry = this.selectedWorkspace
+      this.selectedWorkspace = entry
       this.selectedCwd = cwd
       await this.refresh('workspace-selection')
-      if (this.state.status === 'error') { this.selectedCwd = previous; return false }
+      if (this.state.status === 'error') { this.selectedCwd = previous; this.selectedWorkspace = oldEntry; return false }
       this.setStatus(cwd === this.currentCwd ? '已返回当前工作区' : '已切换面板管理目标；当前聊天会话未切换', 'info')
       return true
     })) ?? false
@@ -634,12 +682,13 @@ export class ManagerRuntime {
   async toggleSkills(instances: SkillInstance[]): Promise<string[] | undefined> {
     if (instances.length === 0) return
     return this.withBusy(async () => {
-      if (!this.skillsStillInView(instances)) return
+      if (!await this.skillsStillInView(instances)) return
       const failures: string[] = []
       const lines: string[] = []
       for (const [index, instance] of instances.entries()) {
         if (instances.length > 1) this.setStatus(`切换 ${index + 1}/${instances.length} · ${instance.name}`)
-        const result = await toggleSkill(instance)
+        const result = index > 0 && !await this.skillsStillInView([instance])
+          ? { ok: false as const, error: '管理目标已变化，请刷新' } : await toggleSkill(instance)
         const outcome = result.ok ? (result.newStatus === 'enabled' ? '已启用' : '已停用') : `失败：${result.error ?? 'unknown'}`
         lines.push(`${instance.name} · ${outcome}`, instance.skillFile)
         if (!result.ok) failures.push(`${instance.name}：${result.error ?? 'unknown'}`)
@@ -658,13 +707,30 @@ export class ManagerRuntime {
     })
   }
 
-  /** Delete selected skills into the trash (undoable). */
-  async deleteSkillInstances(instances: SkillInstance[]): Promise<string[] | undefined> {
+  /** Hash bundle contents only when preparing a delete confirmation. */
+  async prepareSkillDelete(instances: SkillInstance[]): Promise<Map<SkillInstance, string>> {
+    const confirmed = new Map<SkillInstance, string>()
+    for (const instance of instances) {
+      if (instance.form !== 'directory' || instance.source === 'bundled') continue
+      try {
+        await directoryIdentity(instance.locatorDir)
+        const fingerprint = await entityFingerprint(instance.locatorDir)
+        if (fingerprint) confirmed.set(instance, fingerprint)
+      } catch { /* Missing identity refuses this entry at commit. */ }
+    }
+    return confirmed
+  }
+
+  async deleteSkillInstances(instances: SkillInstance[], confirmed?: ReadonlyMap<SkillInstance, string>): Promise<string[] | undefined> {
     if (instances.length === 0) return
     return this.withBusy(async () => {
-      if (!this.skillsStillInView(instances)) return
+      if (!await this.skillsStillInView(instances)) return
       const result = await deleteSkillsOp(instances, {
         panelHome: this.panelHomePath,
+        confirmed: confirmed ?? await this.prepareSkillDelete(instances),
+        beforeCommit: async row => {
+          if (!await this.skillsStillInView([row])) throw new Error('管理目标已变化，请刷新')
+        },
         onProgress: (instance, position) => {
           if (instances.length > 1) this.setStatus(`删除 ${position}/${instances.length} · ${instance.name}`)
         },
@@ -692,8 +758,21 @@ export class ManagerRuntime {
     })
   }
 
-  private skillsStillInView(instances: SkillInstance[]): boolean {
-    if (instances.every(instance => this.state.scan?.instances.some(current => current.id === instance.id))) return true
+  private async writableProject(scan: SkillScanResult | undefined): Promise<boolean> {
+    const entry = this.selectedWorkspace
+    if (scan && (entry ? await this.registered(entry) : scan.cwd === this.currentCwd) &&
+      this.scanDirectory && await directoryIdentity(scan.cwd).catch(() => undefined) === this.scanDirectory &&
+      !this.disposed && this.state.scan === scan && scan.cwd === this.selectedCwd &&
+      findProjectRoot(scan.cwd) === scan.projectRoot && (!entry || entry.projectRoot === scan.projectRoot)) return true
+    this.setStatus('工作区登记、目录或项目根已变化，未写入。请刷新或重新选择管理目标', 'warning')
+    return false
+  }
+
+  private async skillsStillInView(instances: SkillInstance[]): Promise<boolean> {
+    const scan = this.state.scan
+    if (instances.every(instance => scan?.instances.includes(instance))) {
+      return !instances.some(row => row.scope === 'workspace') || this.writableProject(scan)
+    }
     this.setStatus('技能视图已变化，请重新选择后操作；未修改旧工作区', 'warning')
     return false
   }
@@ -714,7 +793,7 @@ export class ManagerRuntime {
         }
         const parts = [`已恢复 ${result.restored.length} 个`]
         if (result.conflicts.length > 0) parts.push(`冲突 ${result.conflicts.length}（${result.conflicts[0] ?? ''}）`)
-        if (result.failed.length > 0) parts.push(`失败 ${result.failed.length}`)
+        if (result.failed.length > 0) parts.push(`失败 ${result.failed.length}：${result.failed[0]?.error}；回收站记录已保留`)
         this.setStatus(parts.join('；'), result.conflicts.length > 0 || result.failed.length > 0 ? 'warning' : 'success')
         return result
       } catch (error) {
@@ -728,11 +807,11 @@ export class ManagerRuntime {
     return scope === 'global' ? join(this.dshHomePath(), 'skills') : join(this.state.scan?.projectRoot ?? process.cwd(), '.dsh', 'skills')
   }
 
-  async openSkillRecovery(batchId: string, entryId: string, kind: 'replace' | 'scope', scope: 'global' | 'workspace'): Promise<SkillRecoverySession | undefined> {
+  async openSkillRecovery(batchId: string, entryId: string, kind: 'replace' | 'scope' | 'original', scope: 'global' | 'workspace'): Promise<SkillRecoverySession | undefined> {
     await this.startupPromise
     try {
       return await openSkillRecovery(this.panelHomePath, batchId, entryId,
-        kind === 'replace' ? { kind } : { kind, scope, rootPath: this.recoveryRoot(scope) })
+        kind !== 'scope' ? { kind } : { kind, scope, rootPath: this.recoveryRoot(scope) })
     } catch (error) {
       this.setStatus(`无法准备恢复：${error instanceof Error ? error.message : String(error)}`, 'error')
       return undefined
@@ -743,6 +822,7 @@ export class ManagerRuntime {
     return this.withBusy(async () => {
       try {
         if (session.panelHome !== resolve(this.panelHomePath) || (session.choice.kind === 'scope' && resolve(this.recoveryRoot(session.choice.scope)) !== session.choice.rootPath)) throw new Error('当前恢复路径已变化，请重新选择')
+        if (session.choice.kind === 'scope' && session.choice.scope === 'workspace' && !await this.writableProject(this.state.scan)) return
         const result = await commitSkillRecovery(session)
         await this.refresh('recover-conflict')
         this.setStatus(`已恢复 → ${result.destination}${result.backupPath ? `；覆盖前备份：${result.backupPath}` : ''}${result.warnings.length ? `；${result.warnings.join('；')}` : ''}`, result.warnings.length ? 'warning' : 'success')
@@ -756,13 +836,26 @@ export class ManagerRuntime {
   }
 
   /** Add/import a skill from a local absolute path into a discovery root. */
-  async addSkillFromPath(sourcePath: string, targetScope: 'global' | 'workspace'): Promise<void> {
+  async addSkillFromPath(sourcePath: string, targetScope: 'global' | 'workspace', expected = this.state.scan): Promise<void> {
     await this.withBusy(async () => {
       const scan = this.state.scan
-      const projectRoot = scan?.projectRoot ?? process.cwd()
+      if (!scan || scan !== expected) { this.setStatus('导入视图已变化，请重新选择', 'warning'); return }
+      if (targetScope === 'workspace' && !await this.writableProject(scan)) return
+      const projectRoot = scan.projectRoot
       const dshHome = scan?.dshHome ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
       const targetRoot = targetScope === 'global' ? join(dshHome, 'skills') : join(projectRoot, '.dsh', 'skills')
-      const result: AddSkillResult = await addSkillOp({ sourcePath, targetRoot })
+      const identity = this.importRoots.get(targetRoot)
+      if (!identity || await directoryIdentity(targetRoot, true).catch(() => undefined) !== identity || scan !== this.state.scan) {
+        this.setStatus('导入目录已变化或经过符号链接，请刷新后重试', 'warning'); return
+      }
+      const result: AddSkillResult = await addSkillOp({
+        sourcePath, targetRoot,
+        beforeCommit: async () => {
+          if (scan !== this.state.scan || this.disposed || (targetScope === 'workspace' && !await this.writableProject(scan))) {
+            throw new Error('管理目标已变化，请重新选择')
+          }
+        },
+      })
       await this.refresh('add')
       if (!result.ok) {
         this.setStatus(`添加失败：${result.error ?? 'unknown'}`, 'error')
@@ -1496,7 +1589,7 @@ export class ManagerRuntime {
 
   async createGroup(name: string, instances: SkillInstance[] = []): Promise<void> {
     await this.withBusy(async () => {
-      if (!this.skillsStillInView(instances)) return
+      if (!await this.skillsStillInView(instances)) return
       try {
         let groups = this.state.groups
         const created = upsertGroup(groups, undefined, name, instances[0] === undefined ? 'global' : this.scopeKeyFor(instances[0]), [])
@@ -1554,7 +1647,7 @@ export class ManagerRuntime {
   /** Add/remove the given instances to a group (per instance scope key). */
   async setGroupMembershipForInstances(groupId: string, instances: SkillInstance[], member: boolean): Promise<void> {
     await this.withBusy(async () => {
-      if (!this.skillsStillInView(instances)) return
+      if (!await this.skillsStillInView(instances)) return
       try {
         let groups = this.state.groups
         for (const instance of instances) {
