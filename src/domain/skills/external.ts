@@ -14,6 +14,7 @@ import { codexPolicy, matchingRule, toggleCodex } from './codex-policy.js'
 import { findProjectRoot } from './discovery.js'
 import { splitFrontmatter } from './frontmatter.js'
 import { entityExists, entityFingerprint, moveEntity } from './move.js'
+import { directoryIdentity } from './write-identity.js'
 import { assertTrashDirectory } from './trash-lock.js'
 
 export interface ExternalSkill extends SkillFile {
@@ -24,7 +25,7 @@ export interface ExternalSkill extends SkillFile {
   state: 'present' | 'disabled' | 'off' | 'on' | 'unknown'
   reason?: string
 }
-interface Removal { dir: string; digest: string; name: string; shared: boolean; batch: string }
+interface Removal { dir: string; parentIdentity: string; digest: string; name: string; shared: boolean; batch: string }
 export interface SkillPage {
   target: NativeTarget
   cwd?: string
@@ -89,8 +90,11 @@ async function latest(scope: string, roots: string[]): Promise<Removal | undefin
     const raw: unknown = JSON.parse((await readNativeSnapshot(join(folder, 'record.json'))).text)
     requireNative(table(raw) && typeof raw.dir === 'string' && roots.includes(dirname(raw.dir)) &&
       resolve(raw.dir) === raw.dir && !basename(raw.dir).startsWith('.') && typeof raw.digest === 'string' &&
+      (raw.parentIdentity === undefined || typeof raw.parentIdentity === 'string') &&
       validLabel(raw.name) && typeof raw.shared === 'boolean', '回收记录损坏，请核对备份')
-    return { batch, dir: raw.dir, digest: raw.digest, shared: raw.shared, name: raw.name }
+    // Pre-release records have no identity. Bind their path to this confirmation.
+    const parentIdentity = raw.parentIdentity ?? await directoryIdentity(dirname(raw.dir))
+    return { batch, dir: raw.dir, parentIdentity, digest: raw.digest, shared: raw.shared, name: raw.name }
   }
 }
 
@@ -190,10 +194,11 @@ export async function removeExternal(page: SkillPage, row: ExternalSkill, expect
     const folder = join(page.scope, 'trash', batch)
     await assertTrashDirectory(folder)
     await mkdir(folder, { recursive: true, mode: 0o700 })
-    const record = { dir, digest: expected, name: row.name, shared: row.shared }
+    const record = { dir, parentIdentity: await directoryIdentity(dirname(dir)), digest: expected, name: row.name, shared: row.shared }
     await writeFile(join(folder, 'record.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 })
     try {
       requireNative(await deletionPreview(page, row, current) === expected, stale)
+      requireNative(await directoryIdentity(dirname(dir)) === record.parentIdentity && current(), stale)
       await moveEntity(dir, join(folder, 'bundle'))
     } catch (error) {
       await discardEmptyRecord(folder)
@@ -212,6 +217,7 @@ export async function restoreExternal(page: SkillPage, current: () => boolean) {
     await assertTrashDirectory(dirname(undo.dir))
     requireNative(!await entityExists(undo.dir), '原目录已被占用，未覆盖')
     requireNative(await entityFingerprint(source, false) === undo.digest, '回收内容已变化，未恢复')
+    requireNative(await directoryIdentity(dirname(undo.dir)) === undo.parentIdentity, '原技能父目录已变化，未恢复，回收记录已保留')
     requireNative(current() && scopeFor(page.target, page.cwd) === page.scope, stale)
     await moveEntity(source, undo.dir)
     await discardEmptyRecord(dirname(source))

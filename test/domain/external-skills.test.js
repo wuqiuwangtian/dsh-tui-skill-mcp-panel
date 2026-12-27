@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { homedir, tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { mkdir, mkdtemp, rm, writeFile, readFile, symlink, readdir, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile, readFile, symlink, readdir, stat, rename } from 'node:fs/promises'
 import { parse } from 'smol-toml'
 import { skillPage, toggleExternal, changeGroup, deletionPreview, removeExternal, restoreExternal } from '../../lib/types/domain/skills/external.js'
 
@@ -99,6 +99,25 @@ test('group membership is path-, backend- and workspace-scoped; stale state cann
 })
 
 for (const target of ['codex', 'acp-agy']) {
+  test(target + ': restore refuses a replacement skill root even after refresh', async t => {
+    const { cwd, project } = await fixture(t)
+    const page = await skillPage(target, cwd)
+    const row = page.rows[0]
+    await removeExternal(page, row, await deletionPreview(page, row, current), current)
+    const deleted = await skillPage(target, cwd)
+    const root = dirname(dirname(project))
+    await rename(root, root + '-old')
+    await mkdir(root)
+    for (const snapshot of [deleted, await skillPage(target, cwd)]) {
+      await assert.rejects(restoreExternal(snapshot, current), /目录已变化/)
+      assert.deepEqual(await readdir(root), [])
+    }
+    await rm(root, { recursive: true })
+    await rename(root + '-old', root)
+    await restoreExternal(deleted, current)
+    assert.equal(await readFile(project, 'utf8'), body)
+  })
+
   test(target + ': delete checks scripts, restore is isolated and never overwrites', async t => {
     const { cwd, project } = await fixture(t)
     const dir = dirname(project)
