@@ -39,15 +39,16 @@ case "$status" in
 esac
 
 # Confirm provenance metadata and download over the public, unauthenticated path.
-curl -fsS --retry 5 --retry-all-errors "$registry" -o "$scratch/meta.json"
+source .github/npm-registry.sh
+registry_download "$registry" "$scratch/meta.json"
 tarball_url="https://registry.npmjs.org/$package/-/$file"
 jq --exit-status --arg url "$tarball_url" --arg version "$VERSION" --arg name "$package" \
   '.name == $name and .version == $version and .dist.tarball == $url and (.dist.attestations.provenance.predicateType | startswith("https://slsa.dev/provenance/"))' \
   "$scratch/meta.json" > /dev/null
-curl -fsS --retry 5 --retry-all-errors "$tarball_url" -o "$scratch/npm.tgz"
+registry_download "$tarball_url" "$scratch/npm.tgz"
 cmp "$archive" "$scratch/npm.tgz"
 attestations="https://registry.npmjs.org/-/npm/v1/attestations/$package@$VERSION"
-curl -fsS --retry 5 --retry-all-errors "$attestations" -o "$scratch/attestations.json"
+registry_download "$attestations" "$scratch/attestations.json"
 sha512=$(sha512sum "$archive" | cut -d' ' -f1)
 jq --exit-status --arg repository "https://github.com/$GITHUB_REPOSITORY" \
   --arg commit "$REVIEWED_COMMIT" --arg sha512 "$sha512" '
